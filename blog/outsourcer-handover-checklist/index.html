@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>外包說下個月不接了：在他離開前，你手上一定要有的 5 樣東西｜問達工作室</title>
+<meta name="description" content="外包要離開，交給你一包原始碼，不代表交接完成。這篇用一個示範情境，說明離開前一定要拿到的 5 樣東西：正式機上那一份原始碼、在你名下的帳號、還原得回來的備份、密碼與金鑰的位置、別人照著做能上線的部署步驟，並附一支實際執行過的 C# 盤點程式。">
+<meta property="og:title" content="外包說下個月不接了：在他離開前，你手上一定要有的 5 樣東西｜問達工作室">
+<meta property="og:description" content="外包要離開，交給你一包原始碼，不代表交接完成。這篇用一個示範情境，說明離開前一定要拿到的 5 樣東西：正式機上那一份原始碼、在你名下的帳號、還原得回來的備份、密碼與金鑰的位置、別人照著做能上線的部署步驟，並附一支實際執行過的 C# 盤點程式。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/outsourcer-handover-checklist/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>外包說下個月不接了：在他離開前，你手上一定要有的 5 樣東西</h1>
+<div class="meta"><span>2026-11-29</span><span>接手舊系統</span></div>
+<p>星期一早上，網路禮品店的老闆收到外包工程師的訊息：「下個月開始要去公司上班，之後沒辦法再幫忙維護了。原始碼我整理好了，等一下傳給你。」半小時後，信箱裡多了一個 <code>giftshop.zip</code>。</p>
+<p>這個網站是三年前請他做的，之後的修改、上線、主機續約也都是他處理。老闆鬆了一口氣：原始碼拿到了，以後找別人接手就好。</p>
+<p>問題是，這包 zip 只是交接的一小部分。等到真的有人要接手時才發現缺東西，通常已經聯絡不到人了。</p>
+<p>以下的公司、網域、帳號、檔案與時間都是虛構的示範情境；文中的 C# 盤點程式是在 .NET 8 上用自行產生的示範資料夾實際執行的，輸出與文中相同。</p>
+<h2>一包原始碼為什麼不等於交接</h2>
+<p>一個網站能正常運作，靠的不只是程式碼。它還連著網域、主機、資料庫、寄信服務、金流、LINE 官方帳號、備份空間；每一樣都有一個「帳號在誰名下」的問題。外包做了三年，這些東西很容易一樣一樣掛到他自己的帳號底下：當初申請時用他的 email 比較快，出問題時他也比較好處理。</p>
+<p>示範情境裡，盤點完畫出來的樣子是這樣：</p>
+<figure><img src="fig-1.svg" alt="示範情境的盤點結果：紅色的四樣在外包名下，他一離開，這些就不在你手上" loading="lazy"><figcaption>示範情境的盤點結果：紅色的四樣在外包名下，他一離開，這些就不在你手上</figcaption></figure>
+<p>這張圖不是程式畫的。程式能做的，是把「要去問的東西」列出來；帳號在誰名下，還是要一個一個登入後台確認。</p>
+<h2>先用一支程式盤點：交來的東西和正式機差多少</h2>
+<p>盤點需要兩個資料夾：</p>
+<ul>
+<li><code>handover/</code>：外包交來的原始碼，也就是那包 zip 解開的內容</li>
+<li><code>prod/</code>：從正式機複製下來的網站目錄，包含 <code>.env</code></li>
+</ul>
+<p>正式機的目錄可以請主機管理者、或在外包還在的時候請他一起，用 <code>tar</code> 打包下載（排除 <code>vendor/</code>、<code>node_modules/</code>、<code>storage/</code>）。這一步本文沒有實際執行。要注意 <code>prod/.env</code> 裡是真的密碼，複本只放在自己的電腦上，盤點完就刪掉，不要傳到雲端硬碟或通訊軟體。</p>
+<p>接著執行這支 C# 程式。它做三件事：</p>
+<ol>
+<li><strong>原始碼對照</strong>：兩邊的檔案逐一算 SHA-256，列出內容不同、只在正式機、只在交接包的檔案。</li>
+<li><strong>外部服務清單</strong>：讀正式機的 <code>.env</code>，依前綴分組列出每一個外部服務；主機、網址、帳號名稱照原樣顯示，密碼和金鑰只顯示前 2 碼。交接包的 <code>.env.example</code> 沒提到的設定會特別標出來。</li>
+<li><strong>寫死的密碼</strong>：在正式機複本的程式碼裡找 <code>password = "..."</code>、<code>apiKey = '...'</code> 這類直接寫在程式裡的值。</li>
+</ol>
+<div class="hl"><pre><span></span><code><span class="c1">// 交接盤點：比對外包交來的原始碼與正式機複本，列出外部服務與寫死的密碼</span>
+<span class="c1">// 用法：dotnet run -- &lt;交接原始碼資料夾&gt; &lt;正式機複本資料夾&gt;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">System.Security.Cryptography</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">System.Text.RegularExpressions</span><span class="p">;</span>
+
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">2</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"用法：HandoverCheck &lt;交接原始碼&gt; &lt;正式機複本&gt;"</span><span class="p">);</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="mi">2</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="kt">string</span><span class="w"> </span><span class="n">handover</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span><span class="w"> </span><span class="n">prod</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">];</span>
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">skipDirs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">".git"</span><span class="p">,</span><span class="w"> </span><span class="s">"vendor"</span><span class="p">,</span><span class="w"> </span><span class="s">"node_modules"</span><span class="p">,</span><span class="w"> </span><span class="s">"storage"</span><span class="w"> </span><span class="p">};</span><span class="w">   </span><span class="c1">// 套件與執行時產生的檔案不比</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">issues</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+
+<span class="c1">// 1. 交來的原始碼，是不是正式機上正在跑的那一份</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"== 1. 原始碼對照 =="</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">a</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Hashes</span><span class="p">(</span><span class="n">handover</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Hashes</span><span class="p">(</span><span class="n">prod</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">same</span><span class="w">     </span><span class="o">=</span><span class="w"> </span><span class="n">a</span><span class="p">.</span><span class="n">Keys</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">k</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">b</span><span class="p">.</span><span class="n">TryGetValue</span><span class="p">(</span><span class="n">k</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="kt">var</span><span class="w"> </span><span class="n">h</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">a</span><span class="p">[</span><span class="n">k</span><span class="p">]).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">changed</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="n">a</span><span class="p">.</span><span class="n">Keys</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">k</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">b</span><span class="p">.</span><span class="n">TryGetValue</span><span class="p">(</span><span class="n">k</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="kt">var</span><span class="w"> </span><span class="n">h</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">a</span><span class="p">[</span><span class="n">k</span><span class="p">]).</span><span class="n">OrderBy</span><span class="p">(</span><span class="n">k</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">k</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">prodOnly</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">b</span><span class="p">.</span><span class="n">Keys</span><span class="p">.</span><span class="n">Except</span><span class="p">(</span><span class="n">a</span><span class="p">.</span><span class="n">Keys</span><span class="p">).</span><span class="n">OrderBy</span><span class="p">(</span><span class="n">k</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">k</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">handOnly</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">a</span><span class="p">.</span><span class="n">Keys</span><span class="p">.</span><span class="n">Except</span><span class="p">(</span><span class="n">b</span><span class="p">.</span><span class="n">Keys</span><span class="p">).</span><span class="n">OrderBy</span><span class="p">(</span><span class="n">k</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">k</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"相同 {same.Count} 個檔案"</span><span class="p">);</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">changed</span><span class="p">)</span><span class="w">  </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  內容不同　　{f}"</span><span class="p">);</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">prodOnly</span><span class="p">)</span><span class="w"> </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  只在正式機　{f}"</span><span class="p">);</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">handOnly</span><span class="p">)</span><span class="w"> </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  只在交接包　{f}"</span><span class="p">);</span>
+<span class="n">issues</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">changed</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">prodOnly</span><span class="p">.</span><span class="n">Count</span><span class="p">;</span><span class="w">   </span><span class="c1">// 只在交接包的，通常是還沒上線的功能，列出但不算問題</span>
+
+<span class="c1">// 2. 正式機的 .env 用到哪些外部服務；交接文件（.env.example）有沒有提到</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"\n== 2. 外部服務與帳號（正式機 .env）=="</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">env</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ReadEnv</span><span class="p">(</span><span class="n">Path</span><span class="p">.</span><span class="n">Combine</span><span class="p">(</span><span class="n">prod</span><span class="p">,</span><span class="w"> </span><span class="s">".env"</span><span class="p">));</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">documented</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ReadEnv</span><span class="p">(</span><span class="n">Path</span><span class="p">.</span><span class="n">Combine</span><span class="p">(</span><span class="n">handover</span><span class="p">,</span><span class="w"> </span><span class="s">".env.example"</span><span class="p">)).</span><span class="n">Keys</span><span class="p">.</span><span class="n">ToHashSet</span><span class="p">();</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">g</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">env</span><span class="p">.</span><span class="n">GroupBy</span><span class="p">(</span><span class="n">kv</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">kv</span><span class="p">.</span><span class="n">Key</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">'_'</span><span class="p">)[</span><span class="mi">0</span><span class="p">]))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"[{g.Key}]"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="p">(</span><span class="n">key</span><span class="p">,</span><span class="w"> </span><span class="k">value</span><span class="p">)</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">g</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">bool</span><span class="w"> </span><span class="n">inDoc</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">documented</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">key</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">inDoc</span><span class="p">)</span><span class="w"> </span><span class="n">issues</span><span class="o">++</span><span class="p">;</span>
+<span class="w">        </span><span class="kt">string</span><span class="w"> </span><span class="n">note</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">inDoc</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"  ← .env.example 沒有"</span><span class="p">;</span>
+<span class="w">        </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  {key,-22}{Show(key, value)}{note}"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="c1">// 3. 寫死在程式碼裡的密碼、金鑰（交接後要換掉，並搬到 .env）</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"\n== 3. 寫死在程式碼裡的密碼或金鑰（正式機複本）=="</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">secret</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="s">@"(password|passwd|secret|api_?key|token)\w*['""]?\s*(=&gt;|=|:)\s*['""]([^'""]{6,})['""]"</span><span class="p">,</span>
+<span class="w">                       </span><span class="n">RegexOptions</span><span class="p">.</span><span class="n">IgnoreCase</span><span class="p">);</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">found</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">file</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">Files</span><span class="p">(</span><span class="n">prod</span><span class="p">).</span><span class="n">Where</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="o">!</span><span class="n">Path</span><span class="p">.</span><span class="n">GetFileName</span><span class="p">(</span><span class="n">f</span><span class="p">).</span><span class="n">StartsWith</span><span class="p">(</span><span class="s">".env"</span><span class="p">)).</span><span class="n">OrderBy</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">f</span><span class="p">))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">lines</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">ReadAllLines</span><span class="p">(</span><span class="n">file</span><span class="p">);</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">lines</span><span class="p">.</span><span class="n">Length</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">secret</span><span class="p">.</span><span class="n">Match</span><span class="p">(</span><span class="n">lines</span><span class="p">[</span><span class="n">i</span><span class="p">]);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">m</span><span class="p">.</span><span class="n">Success</span><span class="p">)</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span>
+<span class="w">        </span><span class="n">found</span><span class="o">++</span><span class="p">;</span>
+<span class="w">        </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  {Path.GetRelativePath(prod, file)}:{i + 1}  {Mask(m.Groups[3].Value)}"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">found</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"  沒有找到"</span><span class="p">);</span>
+<span class="n">issues</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">found</span><span class="p">;</span>
+
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"\n需要處理：{issues} 項"</span><span class="p">);</span>
+<span class="k">return</span><span class="w"> </span><span class="n">issues</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+
+<span class="c1">// ---- 小工具 ----</span>
+<span class="n">IEnumerable</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Files</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">root</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">    </span><span class="n">Directory</span><span class="p">.</span><span class="n">EnumerateFiles</span><span class="p">(</span><span class="n">root</span><span class="p">,</span><span class="w"> </span><span class="s">"*"</span><span class="p">,</span><span class="w"> </span><span class="n">SearchOption</span><span class="p">.</span><span class="n">AllDirectories</span><span class="p">)</span>
+<span class="w">             </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="o">!</span><span class="n">Path</span><span class="p">.</span><span class="n">GetRelativePath</span><span class="p">(</span><span class="n">root</span><span class="p">,</span><span class="w"> </span><span class="n">f</span><span class="p">).</span><span class="n">Split</span><span class="p">(</span><span class="n">Path</span><span class="p">.</span><span class="n">DirectorySeparatorChar</span><span class="p">)</span>
+<span class="w">                              </span><span class="p">.</span><span class="n">Any</span><span class="p">(</span><span class="n">part</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">skipDirs</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">part</span><span class="p">)));</span>
+
+<span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Hashes</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">root</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">    </span><span class="n">Files</span><span class="p">(</span><span class="n">root</span><span class="p">).</span><span class="n">Where</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="o">!</span><span class="n">Path</span><span class="p">.</span><span class="n">GetFileName</span><span class="p">(</span><span class="n">f</span><span class="p">).</span><span class="n">StartsWith</span><span class="p">(</span><span class="s">".env"</span><span class="p">))</span><span class="w">   </span><span class="c1">// .env 另外在第 2 項看</span>
+<span class="w">               </span><span class="p">.</span><span class="n">ToDictionary</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Path</span><span class="p">.</span><span class="n">GetRelativePath</span><span class="p">(</span><span class="n">root</span><span class="p">,</span><span class="w"> </span><span class="n">f</span><span class="p">).</span><span class="n">Replace</span><span class="p">(</span><span class="sc">'\\'</span><span class="p">,</span><span class="w"> </span><span class="sc">'/'</span><span class="p">),</span>
+<span class="w">                             </span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Convert</span><span class="p">.</span><span class="n">ToHexString</span><span class="p">(</span><span class="n">SHA256</span><span class="p">.</span><span class="n">HashData</span><span class="p">(</span><span class="n">File</span><span class="p">.</span><span class="n">ReadAllBytes</span><span class="p">(</span><span class="n">f</span><span class="p">))));</span>
+
+<span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">ReadEnv</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">path</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">    </span><span class="o">!</span><span class="n">File</span><span class="p">.</span><span class="n">Exists</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="k">new</span><span class="p">()</span><span class="w"> </span><span class="p">:</span>
+<span class="w">    </span><span class="n">File</span><span class="p">.</span><span class="n">ReadLines</span><span class="p">(</span><span class="n">path</span><span class="p">).</span><span class="n">Select</span><span class="p">(</span><span class="n">l</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">l</span><span class="p">.</span><span class="n">Trim</span><span class="p">())</span>
+<span class="w">        </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">l</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">l</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="n">l</span><span class="p">.</span><span class="n">StartsWith</span><span class="p">(</span><span class="sc">'#'</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">l</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="sc">'='</span><span class="p">))</span>
+<span class="w">        </span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">l</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">l</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">'='</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">))</span>
+<span class="w">        </span><span class="p">.</span><span class="n">ToDictionary</span><span class="p">(</span><span class="n">p</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">p</span><span class="p">[</span><span class="mi">0</span><span class="p">].</span><span class="n">Trim</span><span class="p">(),</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">p</span><span class="p">[</span><span class="mi">1</span><span class="p">].</span><span class="n">Trim</span><span class="p">().</span><span class="n">Trim</span><span class="p">(</span><span class="sc">'"'</span><span class="p">));</span>
+
+<span class="c1">// 主機、網址、帳號名稱照原樣顯示（要拿去問是誰的）；密碼、金鑰只顯示前 2 碼</span>
+<span class="kt">string</span><span class="w"> </span><span class="nf">Show</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">key</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="k">value</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">    </span><span class="n">Regex</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">key</span><span class="p">,</span><span class="w"> </span><span class="s">"PASSWORD|SECRET|KEY|IV|TOKEN"</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">Mask</span><span class="p">(</span><span class="k">value</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="k">value</span><span class="p">;</span>
+
+<span class="kt">string</span><span class="w"> </span><span class="nf">Mask</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">s</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"**"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">s</span><span class="p">[.</span><span class="mf">.2</span><span class="p">]</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">string</span><span class="p">(</span><span class="sc">'*'</span><span class="p">,</span><span class="w"> </span><span class="mi">6</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="s">$" ({s.Length} 碼)"</span><span class="p">;</span>
+</code></pre></div>
+
+<p>建立方式是 <code>dotnet new console -n HandoverCheck</code>，把 <code>Program.cs</code> 換成上面的內容，不需要安裝任何套件。對示範資料夾執行的結果：</p>
+<figure><img src="fig-2.png" alt="實際執行結果：原始碼有兩個檔案和正式機對不上，5 個設定沒寫在交接文件裡，程式碼裡有 2 個寫死的密碼" loading="lazy"><figcaption>實際執行結果：原始碼有兩個檔案和正式機對不上，5 個設定沒寫在交接文件裡，程式碼裡有 2 個寫死的密碼</figcaption></figure>
+<p>結束代碼是 1，代表有東西要處理。下面照順序看這 5 樣東西。</p>
+<h2>1. 原始碼：要是正式機上正在跑的那一份</h2>
+<p>第 1 項列出三個檔案。最要緊的是 <strong><code>PaymentService.php</code> 內容不同</strong>，用 <code>diff</code> 比對兩邊：</p>
+<div class="hl"><pre><span></span><code>$ diff -u handover/app/Services/PaymentService.php prod/app/Services/PaymentService.php
+--- handover/app/Services/PaymentService.php    2026-11-29 09:03:14.465646913 +0800
++++ prod/app/Services/PaymentService.php    2026-11-29 09:03:14.465745970 +0800
+@@ -5,6 +5,8 @@
+ {
+     public function verify(array $data): bool
+     {
++        // 2026-08 金流商改格式，直接在主機上修
++        $data['signature'] = strtoupper($data['signature']);
+         return hash_equals($data['signature'], $this-&gt;mac($data));
+     }
+ }
+</code></pre></div>
+
+<p>多出來的兩行是外包直接在主機上修的，沒有放回他自己的原始碼。如果新的工程師拿 zip 重新部署，這兩行就會消失，金流回傳的驗證會開始失敗，而且多半要等到客人付款後訂單沒成立才會發現。</p>
+<p>另外兩個：</p>
+<ul>
+<li><strong><code>DailyReport.php</code> 只在正式機。</strong> 每天寄營業額報表的排程，交接包裡沒有。</li>
+<li><strong><code>CouponController.php</code> 只在交接包。</strong> 通常是做到一半、還沒上線的功能。程式會列出來，但不算成問題。</li>
+</ul>
+<p>拿到的原始碼要以正式機為準，請對方把主機上改過的部分放回 repo，再跑一次比對，直到沒有「內容不同」和「只在正式機」。repo 本身也要轉到公司的 GitHub 帳號或組織底下，而不是只拿一份 zip。</p>
+<p>比對前要知道一件事：換行符號不同（Windows 的 CRLF 與 Linux 的 LF）也會讓雜湊值不同。如果整批檔案都顯示內容不同，先檢查是不是這個原因。</p>
+<h2>2. 帳號：每一個外部服務，你都要登得進去</h2>
+<p>第 2 項把 <code>.env</code> 依前綴分成 6 組：APP、DB、MAIL、PAYMENT、LINE、BACKUP。每一組就是一個要確認的帳號：</p>
+<ul>
+<li><strong>APP_URL</strong> 對應網域：登入網域註冊商的後台，確認持有人與帳號 email 是公司的。示範情境裡，網域掛在外包的個人帳號底下，續約通知也寄到他那裡。</li>
+<li><strong>DB</strong> 對應主機與資料庫：雲端主機的帳單與管理者帳號是不是公司的。</li>
+<li><strong>MAIL_USERNAME</strong> 是 <code>vendor.dev@mail-service.example</code>：網站寄給客人的訂單通知信，是用外包的寄信帳號寄的。他把帳號關掉的那天，訂單通知就停了。</li>
+<li><strong>PAYMENT</strong>、<strong>LINE</strong>：金流商店與 LINE 官方帳號通常是用公司資料申請的，但後台的管理者有誰、外包離開後要不要移除他，要一起確認。</li>
+</ul>
+<p>程式另外標出 5 個設定是 <code>.env.example</code> 沒有的：LINE 與 BACKUP 這兩組，是後來才加上去的。交接文件沒有跟著更新，這種設定最容易被漏掉。</p>
+<h2>3. 備份：放在你管得到的地方，而且你還原過</h2>
+<p>BACKUP 這組的 <code>BACKUP_FTP_HOST</code> 是 <code>nas.vendor-home.example</code>，備份每天都有在跑，只是送到外包家裡的 NAS。這種情況下，備份「存在」，但不在你手上。</p>
+<p>確認的方式只有一個：把備份改送到公司自己的空間，然後自己從備份還原一次，看資料筆數對不對得上。備份顯示成功不代表還原得回來，做法可以參考之前的〈<a href="https://hn83320589.github.io/wenda-studio/blog/backup-restore-drill/">備份每天都顯示成功，要還原時才發現只有一張表</a>〉。</p>
+<h2>4. 密碼與金鑰：知道有哪些、放在哪，交接後全部換掉</h2>
+<p>第 3 項在正式機的程式碼裡找到兩個寫死的值：<code>SmsService.php</code> 第 6 行的簡訊 API 金鑰，以及 <code>DailyReport.php</code> 第 8 行的寄信密碼。寫死在程式碼裡的密碼有兩個問題：它會跟著原始碼被複製到每一個拿過 zip 的人手上；要換密碼時，得改程式、重新部署。</p>
+<p>處理順序是：先把這些值搬到 <code>.env</code>，程式改成從設定讀取；等外包確定不再碰系統之後，把他知道的密碼全部換掉，包含資料庫、寄信、FTP、金流的金鑰。這支程式只看得到「有沒有寫死」，看不出密碼換過沒有，換密碼要另外列一張表逐項打勾。</p>
+<p>程式用的比對規則很簡單，只會找出「關鍵字後面直接接一段字串」的寫法。像 <code>config/mail.php</code> 裡的 <code>'password' =&gt; env('MAIL_PASSWORD')</code> 不會被列出來，因為值來自 <code>env()</code>。反過來說，如果密碼被拆成兩段字串、或藏在 base64 裡，這支程式也找不到，它只是第一輪的篩選。</p>
+<h2>5. 部署步驟：別人照著做，就能把網站跑起來</h2>
+<p>這一項沒辦法用程式檢查。最直接的方法是找第三個人（不是外包本人）拿著部署文件，在一台乾淨的機器上從頭做一次。文件至少要寫到：</p>
+<ul>
+<li>PHP、資料庫、Node.js 的版本，以及需要的 PHP 擴充套件</li>
+<li>安裝套件的指令；交接包裡要有 <code>composer.lock</code>，裝出來的版本才會和正式機相同</li>
+<li><code>.env</code> 每一個設定的用途（就是第 2 項那份清單）</li>
+<li>排程與背景工作：示範情境的 <code>DailyReport</code> 是靠排程每天執行的，文件沒寫的話，搬主機後報表就不會再寄出</li>
+<li>上線的步驟：檔案怎麼放上去、要不要跑 migration、要清哪些快取</li>
+</ul>
+<p>照著做卡住的地方，就是文件缺的地方，趁對方還聯絡得到時請他補上。</p>
+<h2>修完之後再跑一次</h2>
+<p>外包把主機上改過的程式放回 repo、密碼搬到 <code>.env</code>、<code>.env.example</code> 補齊、寄信帳號與備份空間改成公司的之後，對新的兩份資料夾再執行一次：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run --project HandoverCheck -- handover prod
+== 1. 原始碼對照 ==
+相同 10 個檔案
+  只在交接包　app/Http/Controllers/CouponController.php
+
+== 2. 外部服務與帳號（正式機 .env）==
+[APP]
+  APP_URL               https://shop.example.com.tw
+[DB]
+  DB_HOST               db.internal.example
+  DB_DATABASE           giftshop
+  DB_USERNAME           shop_app
+  DB_PASSWORD           Xk****** (10 碼)
+[MAIL]
+  MAIL_HOST             smtp.mail-service.example
+  MAIL_USERNAME         noreply@shop.example.com.tw
+  MAIL_PASSWORD         ne****** (12 碼)
+[PAYMENT]
+  PAYMENT_MERCHANT_ID   M10086demo
+  PAYMENT_HASH_KEY      hk****** (12 碼)
+  PAYMENT_HASH_IV       iv****** (12 碼)
+[LINE]
+  LINE_CHANNEL_ID       2001234567
+  LINE_CHANNEL_SECRET   a1****** (15 碼)
+[BACKUP]
+  BACKUP_FTP_HOST       backup.shop.example.com.tw
+  BACKUP_FTP_USER       giftshop
+  BACKUP_FTP_PASSWORD   ne****** (11 碼)
+[SMS]
+  SMS_API_KEY           sk****** (22 碼)
+
+== 3. 寫死在程式碼裡的密碼或金鑰（正式機複本）==
+  沒有找到
+
+需要處理：0 項
+結束代碼：0
+</code></pre></div>
+
+<p>剩下的 <code>CouponController.php</code> 是還沒上線的功能，不算問題。這次的結束代碼是 0。</p>
+<p>最後把整份清單整理成一張表，交接時一項一項對：</p>
+<figure><img src="fig-3.png" alt="交接清單：每一項都要自己做過一次確認" loading="lazy"><figcaption>交接清單：每一項都要自己做過一次確認</figcaption></figure>
+<blockquote>
+<p>本文的 C# 盤點程式（.NET SDK 8.0.134，Ubuntu 24.04）與 <code>diff</code> 指令都實際執行過，文中的輸出與實際輸出相同；兩次執行的示範資料夾是另外寫程式產生的，不是真實系統，裡面的密碼與金鑰都是假的。從正式機打包下載目錄、登入各服務後台確認帳號、還原備份、在乾淨機器上照文件部署的部分沒有實際執行。</p>
+</blockquote>
+<h2>學到什麼</h2>
+<ul>
+<li>交接的重點不是「拿到原始碼」，而是「拿到正式機上正在跑的那一份」。直接在主機上修過的系統，zip 和正式機很可能不一樣。</li>
+<li>每一個外部服務都是一個帳號，網域、寄信、備份最常掛在外包個人名下，而且平常不會出問題，直到對方離開。</li>
+<li><code>.env</code> 是最好的盤點起點：它列出了系統實際連到哪些地方，比交接文件更接近真相。</li>
+<li>每一項都要自己做過一次才算拿到：自己登入過、自己還原過、讓別人照著部署過。</li>
+</ul>
+<p>如果外包已經離開，手上只剩一包不確定完不完整的原始碼，問達工作室可以幫你把正式機和原始碼對一遍，找出還缺什麼。</p>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
