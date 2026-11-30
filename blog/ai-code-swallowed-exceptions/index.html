@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 寫的匯入程式每天都說「完成」，資料卻少了幾筆：先找出被吞掉的例外｜問達工作室</title>
+<meta name="description" content="一支請 AI 寫的訂單匯入程式，每晚都印出「匯入完成」、排程也顯示成功，但月底對帳發現訂單少了。原因是程式裡的 try/catch 把錯誤接住後什麼都沒做。這篇用一個示範情境，說明怎麼用三個數字確認資料有沒有少、怎麼用一支小程式把可疑的 catch 找出來，以及怎麼改成「只接住能處理的錯誤，其餘讓它失敗」。程式都實際執行過。">
+<meta property="og:title" content="AI 寫的匯入程式每天都說「完成」，資料卻少了幾筆：先找出被吞掉的例外｜問達工作室">
+<meta property="og:description" content="一支請 AI 寫的訂單匯入程式，每晚都印出「匯入完成」、排程也顯示成功，但月底對帳發現訂單少了。原因是程式裡的 try/catch 把錯誤接住後什麼都沒做。這篇用一個示範情境，說明怎麼用三個數字確認資料有沒有少、怎麼用一支小程式把可疑的 catch 找出來，以及怎麼改成「只接住能處理的錯誤，其餘讓它失敗」。程式都實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/ai-code-swallowed-exceptions/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>AI 寫的匯入程式每天都說「完成」，資料卻少了幾筆：先找出被吞掉的例外</h1>
+<div class="meta"><span>2026-11-30</span><span>AI 生成程式</span></div>
+<blockquote>
+<p>以下的系統名稱、檔案、訂單編號、時間都是虛構的，是為了說明而設計的示範情境。</p>
+</blockquote>
+<p>月底對帳，會計發現有幾張訂單在電商後台查得到，在內部系統裡卻找不到。負責的同事去看夜間匯入的排程：每天都是綠色的「成功」，log 也每天都寫著「匯入完成」，一次錯誤都沒有。</p>
+<p>這支匯入程式是幾個月前請 AI 幫忙寫的。當時的要求很簡單：「每天把電商後台匯出的訂單 CSV 匯進系統，遇到錯誤不要讓程式中斷。」程式確實沒有中斷過。問題就出在這一句。</p>
+<p><strong>程式從不報錯，不代表沒出錯。</strong> 這篇用這個示範情境說明三件事：怎麼確認資料真的少了、怎麼找出把錯誤藏起來的地方，以及怎麼改成出錯時有人會知道。</p>
+<h2>第一步：對三個數字</h2>
+<p>先不要翻程式碼。拿出某一天的來源檔案，對三個數字：</p>
+<ol>
+<li><strong>log 說匯入了幾筆</strong></li>
+<li><strong>來源檔案有幾筆</strong>（扣掉標題列）</li>
+<li><strong>資料表裡實際有幾筆</strong>（正式環境是 <code>SELECT COUNT(*)</code>，這個示範用一個 CSV 檔模擬資料表）</li>
+</ol>
+<p>這三個數字應該一樣，或至少差異要說得出原因。用示範資料實際跑一次的結果是這樣：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：同一次匯入，log、來源檔案、資料表三個數字都不一樣" loading="lazy"><figcaption>實際執行結果：同一次匯入，log、來源檔案、資料表三個數字都不一樣</figcaption></figure>
+<p>三個數字都不一樣，而且 log 的 9 筆連「實際寫進去的 8 筆」都對不上。也就是說，<strong>這支程式的 log 本身就不可信</strong>，不能再拿它當成「有沒有成功」的依據。</p>
+<p>找出少了哪幾筆，用訂單編號比對就可以。這個示範用的是：</p>
+<div class="hl"><pre><span></span><code>$ comm -23 &lt;(tail -n +2 orders.csv | cut -d, -f1 | sort -u) &lt;(cut -d, -f1 imported.csv | sort -u)
+A1004
+A1008
+A1011
+</code></pre></div>
+
+<p>正式環境的資料在資料庫裡，做法一樣：把來源檔案的編號匯入一張暫存表，再用 <code>LEFT JOIN</code> 找出資料表裡沒有的編號。</p>
+<h2>第二步：錯誤去哪了？把 catch 一個一個找出來</h2>
+<p>確定資料會少之後，才開始看程式。這是那支匯入程式的主體（最下面模擬資料表的 <code>OrderRepository</code> 類別省略，和後面新版的寫法相同，只差在丟出的例外類型）：</p>
+<div class="hl"><pre><span></span><code><span class="k">using</span><span class="w"> </span><span class="nn">System.Globalization</span><span class="p">;</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">source</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"orders.csv"</span><span class="p">;</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">repo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">OrderRepository</span><span class="p">(</span><span class="s">"imported.csv"</span><span class="p">);</span>
+
+<span class="k">try</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">ReadLines</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+<span class="w">        </span><span class="p">.</span><span class="n">Skip</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="w">                       </span><span class="c1">// 跳過標題列</span>
+<span class="w">        </span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">ParseLine</span><span class="p">)</span>
+<span class="w">        </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">o</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span><span class="p">)</span>
+<span class="w">        </span><span class="p">.</span><span class="n">ToList</span><span class="p">();</span>
+
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">order</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">orders</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">try</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">repo</span><span class="p">.</span><span class="n">Save</span><span class="p">(</span><span class="n">order</span><span class="o">!</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">catch</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="c1">// 忽略寫入錯誤，繼續處理下一筆</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"匯入完成：{orders.Count} 筆"</span><span class="p">);</span>
+<span class="p">}</span>
+<span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"匯入失敗：{ex.Message}"</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="k">static</span><span class="w"> </span><span class="n">Order</span><span class="o">?</span><span class="w"> </span><span class="n">ParseLine</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">line</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">try</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">c</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">line</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">','</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="kt">string</span><span class="p">.</span><span class="n">IsNullOrWhiteSpace</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="mi">1</span><span class="p">]))</span>
+<span class="w">            </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">ArgumentException</span><span class="p">(</span><span class="s">"客戶編號空白"</span><span class="p">);</span>
+
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">Order</span><span class="p">(</span>
+<span class="w">            </span><span class="n">c</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span>
+<span class="w">            </span><span class="n">c</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
+<span class="w">            </span><span class="n">DateTime</span><span class="p">.</span><span class="n">ParseExact</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="s">"yyyy-MM-dd"</span><span class="p">,</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">),</span>
+<span class="w">            </span><span class="kt">decimal</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="mi">3</span><span class="p">],</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">));</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">catch</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">null</span><span class="p">;</span><span class="w">   </span><span class="c1">// 格式有問題的資料就跳過</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="k">record</span><span class="w"> </span><span class="nf">Order</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">OrderNo</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">CustomerId</span><span class="p">,</span><span class="w"> </span><span class="n">DateTime</span><span class="w"> </span><span class="n">OrderDate</span><span class="p">,</span><span class="w"> </span><span class="kt">decimal</span><span class="w"> </span><span class="n">Amount</span><span class="p">);</span>
+</code></pre></div>
+
+<p>這段程式有三個 <code>try/catch</code>，每一個都在「讓程式不要中斷」，代價是把錯誤藏起來：</p>
+<ul>
+<li><strong>第 47 行 <code>catch { return null; }</code></strong>：任何一筆解析失敗，就回傳 <code>null</code>，接著被第 11 行的 <code>Where(o =&gt; o != null)</code> 濾掉。這一筆從此消失，沒有任何紀錄。</li>
+<li><strong>第 20 行空的 <code>catch</code></strong>：寫入失敗（例如訂單編號重複）時什麼都不做。更糟的是，最後印出的筆數是「解析成功的筆數」，不是「寫入成功的筆數」，所以 log 寫 9 筆、資料表只有 8 筆。</li>
+<li><strong>第 28 行最外層的 <code>catch</code></strong>：就算整個檔案讀不到，也只是印一行訊息，程式照樣以結束代碼 0 結束。排程只看結束代碼，所以永遠是綠色的。</li>
+</ul>
+<p>最外層這個特別容易被忽略。用一個不存在的檔名實際跑一次：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run --project OrderImport -- nofile.csv
+匯入失敗：Could not find file '/opt/order-import/nofile.csv'.
+結束代碼：0
+</code></pre></div>
+
+<p>畫面上有寫「失敗」，但沒有人會半夜盯著這個畫面看；排程和監控看到的是 0，也就是成功。</p>
+<p>被吞掉的三筆，實際原因各不相同：</p>
+<table>
+<thead>
+<tr>
+<th>訂單</th>
+<th>原本的資料</th>
+<th>為什麼失敗</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1004</td>
+<td><code>"1,980"</code></td>
+<td>金額有千分位逗號，被雙引號包住；程式用 <code>Split(',')</code> 切欄位，把它切成兩半</td>
+</tr>
+<tr>
+<td>A1008</td>
+<td><code>2026/11/02</code></td>
+<td>日期用斜線，程式只接受 <code>yyyy-MM-dd</code></td>
+</tr>
+<tr>
+<td>A1011</td>
+<td>客戶編號空白</td>
+<td>來源資料本身缺欄位</td>
+</tr>
+<tr>
+<td>A1003（第二次）</td>
+<td>和前面重複</td>
+<td>同一張訂單出現兩次；擋下來是對的，但應該要留下紀錄</td>
+</tr>
+</tbody>
+</table>
+<p>第一個是程式的錯，第二、三個是資料的問題，第四個是程式做對了、卻沒有說出來。<strong>這四種情況需要的處理完全不同，但原本的程式把它們全部變成同一個結果：安靜地消失。</strong></p>
+<h3>用一支小程式把可疑的 catch 列出來</h3>
+<p>專案小的時候可以用肉眼找，檔案一多就容易漏。下面這支小程式會掃過資料夾裡所有 <code>.cs</code> 檔，列出 catch 區塊裡「沒有把錯誤往外丟」的地方：空的、只回傳 <code>null</code> 或預設值的、只有 <code>continue</code> 的，以及裡面沒有 <code>throw</code>、也沒有設定結束代碼的。</p>
+<div class="hl"><pre><span></span><code><span class="k">using</span><span class="w"> </span><span class="nn">System.Text.RegularExpressions</span><span class="p">;</span>
+
+<span class="c1">// 用法：dotnet run -- &lt;專案資料夾&gt;</span>
+<span class="c1">// 列出所有 catch 區塊裡「沒有把錯誤往外丟」的地方。這只是粗篩，結果要逐一人工確認。</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">root</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"."</span><span class="p">;</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">hits</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">file</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">Directory</span><span class="p">.</span><span class="n">EnumerateFiles</span><span class="p">(</span><span class="n">root</span><span class="p">,</span><span class="w"> </span><span class="s">"*.cs"</span><span class="p">,</span><span class="w"> </span><span class="n">SearchOption</span><span class="p">.</span><span class="n">AllDirectories</span><span class="p">)</span>
+<span class="w">                              </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">p</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="o">!</span><span class="n">p</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="s">"/obj/"</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="n">p</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="s">"/bin/"</span><span class="p">))</span>
+<span class="w">                              </span><span class="p">.</span><span class="n">Order</span><span class="p">())</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">code</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">StripComments</span><span class="p">(</span><span class="n">File</span><span class="p">.</span><span class="n">ReadAllText</span><span class="p">(</span><span class="n">file</span><span class="p">));</span>
+
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="n">Match</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">Regex</span><span class="p">.</span><span class="n">Matches</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="s">@"\bcatch\b"</span><span class="p">))</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SkipSpace</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Index</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Length</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">code</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">code</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="sc">'('</span><span class="p">)</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SkipSpace</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">SkipParens</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">i</span><span class="p">));</span><span class="w">   </span><span class="c1">// catch (Exception ex)</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">code</span><span class="p">.</span><span class="n">AsSpan</span><span class="p">(</span><span class="n">i</span><span class="p">).</span><span class="n">StartsWith</span><span class="p">(</span><span class="s">"when"</span><span class="p">))</span><span class="w">                                              </span><span class="c1">// when (...) 篩選條件</span>
+<span class="w">            </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SkipSpace</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">SkipParens</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">SkipSpace</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">4</span><span class="p">)));</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="n">code</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">code</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="sc">'{'</span><span class="p">)</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span>
+
+<span class="w">        </span><span class="kt">int</span><span class="w"> </span><span class="n">end</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">MatchBrace</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">i</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">string</span><span class="w"> </span><span class="n">body</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Regex</span><span class="p">.</span><span class="n">Replace</span><span class="p">(</span><span class="n">code</span><span class="p">[(</span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="p">)..</span><span class="n">end</span><span class="p">],</span><span class="w"> </span><span class="s">@"\s+"</span><span class="p">,</span><span class="w"> </span><span class="s">" "</span><span class="p">).</span><span class="n">Trim</span><span class="p">();</span>
+<span class="w">        </span><span class="kt">string?</span><span class="w"> </span><span class="n">kind</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Classify</span><span class="p">(</span><span class="n">body</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">kind</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="k">null</span><span class="p">)</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span>
+
+<span class="w">        </span><span class="kt">int</span><span class="w"> </span><span class="n">line</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">code</span><span class="p">[..</span><span class="n">m</span><span class="p">.</span><span class="n">Index</span><span class="p">].</span><span class="n">Count</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">c</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="sc">'\n'</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">        </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"{Path.GetRelativePath(root, file)}:{line}  [{kind}]  {{ {Shorten(body)} }}"</span><span class="p">.</span><span class="n">Replace</span><span class="p">(</span><span class="s">"{  }"</span><span class="p">,</span><span class="w"> </span><span class="s">"{ }"</span><span class="p">));</span>
+<span class="w">        </span><span class="n">hits</span><span class="o">++</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"共 {hits} 處需要確認"</span><span class="p">);</span>
+
+<span class="k">static</span><span class="w"> </span><span class="kt">string?</span><span class="w"> </span><span class="n">Classify</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">body</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">body</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">""</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"空的 catch"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">Regex</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">body</span><span class="p">,</span><span class="w"> </span><span class="s">@"^return (null|default|false|0|-1)\s*;$"</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"回傳預設值"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">body</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"continue;"</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"直接跳過"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">Regex</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">body</span><span class="p">,</span><span class="w"> </span><span class="s">@"\bthrow\b|Environment\.Exit|ExitCode"</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"沒有往外丟"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">null</span><span class="p">;</span><span class="w">   </span><span class="c1">// 有 throw 或設定結束代碼，視為有處理</span>
+<span class="p">}</span>
+
+<span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">Shorten</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">s</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">40</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">s</span><span class="p">[.</span><span class="mf">.40</span><span class="p">]</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="s">"…"</span><span class="p">;</span>
+
+<span class="k">static</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">SkipSpace</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">s</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">while</span><span class="w"> </span><span class="p">(</span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="kt">char</span><span class="p">.</span><span class="n">IsWhiteSpace</span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="n">i</span><span class="p">]))</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">;</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">i</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+
+<span class="k">static</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">SkipParens</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">s</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">depth</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Length</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="sc">'('</span><span class="p">)</span><span class="w"> </span><span class="n">depth</span><span class="o">++</span><span class="p">;</span>
+<span class="w">        </span><span class="k">else</span><span class="w"> </span><span class="nf">if</span><span class="w"> </span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="sc">')'</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">--</span><span class="n">depth</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">i</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="k">static</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">MatchBrace</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">s</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">depth</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Length</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="sc">'{'</span><span class="p">)</span><span class="w"> </span><span class="n">depth</span><span class="o">++</span><span class="p">;</span>
+<span class="w">        </span><span class="k">else</span><span class="w"> </span><span class="nf">if</span><span class="w"> </span><span class="p">(</span><span class="n">s</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="sc">'}'</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">--</span><span class="n">depth</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">i</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="c1">// 把註解換成空白（保留換行，行號才不會跑掉）；字串裡的 // 或 /* 沒有特別處理</span>
+<span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">StripComments</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">code</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">    </span><span class="n">Regex</span><span class="p">.</span><span class="n">Replace</span><span class="p">(</span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="s">@"//[^\n]*|/\*.*?\*/"</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Regex</span><span class="p">.</span><span class="n">Replace</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Value</span><span class="p">,</span><span class="w"> </span><span class="s">@"[^\n]"</span><span class="p">,</span><span class="w"> </span><span class="s">" "</span><span class="p">),</span>
+<span class="w">                  </span><span class="n">RegexOptions</span><span class="p">.</span><span class="n">Singleline</span><span class="p">);</span>
+</code></pre></div>
+
+<p>對原本的匯入程式跑一次：</p>
+<figure><img src="fig-2.png" alt="實際執行結果：掃描原本的匯入程式，三個 catch 都被列出來" loading="lazy"><figcaption>實際執行結果：掃描原本的匯入程式，三個 catch 都被列出來</figcaption></figure>
+<p>改好之後的版本還是會被列出一處，這是預期中的結果：那個 catch 是刻意保留的，它把錯誤記錄下來，最後用結束代碼回報。<strong>這支小程式只負責把「可能有問題」的地方找出來，每一處是不是真的有問題，還是要人看過才算數。</strong> 它也有明顯的限制：用正規表示式比對，沒有真的解析 C# 語法，字串裡出現 <code>catch</code> 或 <code>//</code> 時可能誤判；catch 裡如果是寫到一個沒人看的 log 檔，它會列成「沒有往外丟」，要人工判斷。</p>
+<h2>為什麼 AI 容易寫出這種程式</h2>
+<p>「遇到錯誤不要讓程式中斷」這個要求，用 <code>try/catch</code> 把整段包起來是最快能做到的方法，而且測試時通常用的是乾淨的資料，看起來完全沒問題。AI 會照字面完成你的要求，但它不知道「不中斷」和「不回報」是兩回事，除非你明確告訴它：出錯的資料要記下來、要讓排程知道失敗了。</p>
+<p>所以拿到 AI 寫的程式，除了確認「會動」，還要問一句：<strong>這支程式出錯的時候，誰會知道？</strong></p>
+<h2>改法：只接住能處理的錯誤，其餘讓它失敗</h2>
+<p>改的原則只有一條：<strong>catch 只接住「知道該怎麼處理」的錯誤，處理的方式是留下紀錄，而不是假裝沒事。</strong> 其他錯誤不要接，讓程式直接失敗。</p>
+<figure><img src="fig-3.svg" alt="同一筆有問題的資料，在舊版和新版裡的去向" loading="lazy"><figcaption>同一筆有問題的資料，在舊版和新版裡的去向</figcaption></figure>
+<p>改好的版本：</p>
+<div class="hl"><pre><span></span><code><span class="k">using</span><span class="w"> </span><span class="nn">System.Globalization</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.VisualBasic.FileIO</span><span class="p">;</span><span class="w">   </span><span class="c1">// TextFieldParser：.NET 內建，能處理引號內的逗號</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">source</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"orders.csv"</span><span class="p">;</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">repo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">OrderRepository</span><span class="p">(</span><span class="s">"imported.csv"</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">errors</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">ImportError</span><span class="o">&gt;</span><span class="p">();</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">total</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">saved</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+
+<span class="k">using</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">parser</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">TextFieldParser</span><span class="p">(</span><span class="n">source</span><span class="p">))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="n">parser</span><span class="p">.</span><span class="n">SetDelimiters</span><span class="p">(</span><span class="s">","</span><span class="p">);</span>
+<span class="w">    </span><span class="n">parser</span><span class="p">.</span><span class="n">HasFieldsEnclosedInQuotes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">true</span><span class="p">;</span>
+<span class="w">    </span><span class="n">parser</span><span class="p">.</span><span class="n">ReadFields</span><span class="p">();</span><span class="w">                       </span><span class="c1">// 跳過標題列</span>
+
+<span class="w">    </span><span class="k">while</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">parser</span><span class="p">.</span><span class="n">EndOfData</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">long</span><span class="w"> </span><span class="n">lineNo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">parser</span><span class="p">.</span><span class="n">LineNumber</span><span class="p">;</span><span class="w">       </span><span class="c1">// 這一筆在檔案裡的行號</span>
+<span class="w">        </span><span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">parser</span><span class="p">.</span><span class="n">ReadFields</span><span class="p">()</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="p">[];</span>
+<span class="w">        </span><span class="kt">string</span><span class="w"> </span><span class="n">orderNo</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">f</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="p">;</span>
+<span class="w">        </span><span class="n">total</span><span class="o">++</span><span class="p">;</span>
+
+<span class="w">        </span><span class="k">try</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">repo</span><span class="p">.</span><span class="n">Save</span><span class="p">(</span><span class="n">ParseFields</span><span class="p">(</span><span class="n">f</span><span class="p">));</span>
+<span class="w">            </span><span class="n">saved</span><span class="o">++</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="c1">// 只接住「這一筆資料有問題」的例外；</span>
+<span class="w">        </span><span class="c1">// 檔案讀不到、資料庫連不上這類問題不在這裡處理，讓程式直接失敗</span>
+<span class="w">        </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span><span class="w"> </span><span class="k">when</span><span class="w"> </span><span class="p">(</span><span class="n">ex</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="n">BadRowException</span><span class="w"> </span><span class="k">or</span><span class="w"> </span><span class="n">DuplicateOrderException</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">errors</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">ImportError</span><span class="p">(</span><span class="n">lineNo</span><span class="p">,</span><span class="w"> </span><span class="n">orderNo</span><span class="p">,</span><span class="w"> </span><span class="n">ex</span><span class="p">.</span><span class="n">Message</span><span class="p">));</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"讀取 {total} 筆，成功 {saved} 筆，失敗 {errors.Count} 筆"</span><span class="p">);</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">errors</span><span class="p">)</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  第 {e.LineNo} 行  {e.OrderNo,-6} {e.Reason}"</span><span class="p">);</span>
+
+<span class="c1">// 失敗的明細另存一份，交給負責資料的人處理</span>
+<span class="n">File</span><span class="p">.</span><span class="n">WriteAllLines</span><span class="p">(</span><span class="s">"import-errors.csv"</span><span class="p">,</span>
+<span class="w">    </span><span class="n">errors</span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s">$"{e.LineNo},{e.OrderNo},{e.Reason}"</span><span class="p">).</span><span class="n">Prepend</span><span class="p">(</span><span class="s">"line,order_no,reason"</span><span class="p">));</span>
+
+<span class="c1">// 有失敗就回傳 1，讓排程與監控看得到</span>
+<span class="k">return</span><span class="w"> </span><span class="n">errors</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+
+<span class="k">static</span><span class="w"> </span><span class="n">Order</span><span class="w"> </span><span class="nf">ParseFields</span><span class="p">(</span><span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">f</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">4</span><span class="p">)</span>
+<span class="w">        </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">BadRowException</span><span class="p">(</span><span class="s">$"欄位數不對：{f.Length} 欄（預期 4 欄）"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="kt">string</span><span class="p">.</span><span class="n">IsNullOrWhiteSpace</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">1</span><span class="p">]))</span>
+<span class="w">        </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">BadRowException</span><span class="p">(</span><span class="s">"客戶編號空白"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">DateTime</span><span class="p">.</span><span class="n">TryParseExact</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="s">"yyyy-MM-dd"</span><span class="p">,</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">,</span>
+<span class="w">                                </span><span class="n">DateTimeStyles</span><span class="p">.</span><span class="n">None</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="kt">var</span><span class="w"> </span><span class="n">date</span><span class="p">))</span>
+<span class="w">        </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">BadRowException</span><span class="p">(</span><span class="s">$"日期格式不符：{f[2]}（預期 yyyy-MM-dd）"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="kt">decimal</span><span class="p">.</span><span class="n">TryParse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">3</span><span class="p">],</span><span class="w"> </span><span class="n">NumberStyles</span><span class="p">.</span><span class="n">Number</span><span class="p">,</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="kt">var</span><span class="w"> </span><span class="n">amount</span><span class="p">))</span>
+<span class="w">        </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">BadRowException</span><span class="p">(</span><span class="s">$"金額不是數字：{f[3]}"</span><span class="p">);</span>
+
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">Order</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span><span class="w"> </span><span class="n">f</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="n">date</span><span class="p">,</span><span class="w"> </span><span class="n">amount</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="k">record</span><span class="w"> </span><span class="nf">Order</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">OrderNo</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">CustomerId</span><span class="p">,</span><span class="w"> </span><span class="n">DateTime</span><span class="w"> </span><span class="n">OrderDate</span><span class="p">,</span><span class="w"> </span><span class="kt">decimal</span><span class="w"> </span><span class="n">Amount</span><span class="p">);</span>
+<span class="k">record</span><span class="w"> </span><span class="nf">ImportError</span><span class="p">(</span><span class="kt">long</span><span class="w"> </span><span class="n">LineNo</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">OrderNo</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Reason</span><span class="p">);</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nf">BadRowException</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">message</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">Exception</span><span class="p">(</span><span class="n">message</span><span class="p">);</span>
+<span class="k">class</span><span class="w"> </span><span class="nf">DuplicateOrderException</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">message</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">Exception</span><span class="p">(</span><span class="n">message</span><span class="p">);</span>
+
+<span class="c1">// 示範用：用一個 CSV 檔模擬資料表，訂單編號重複時丟出例外（就像資料庫的唯一鍵）</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">OrderRepository</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">private</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">_path</span><span class="p">;</span>
+<span class="w">    </span><span class="k">private</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">HashSet</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">_keys</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">();</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="nf">OrderRepository</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">path</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">_path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">path</span><span class="p">;</span>
+<span class="w">        </span><span class="n">File</span><span class="p">.</span><span class="n">WriteAllText</span><span class="p">(</span><span class="n">_path</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">void</span><span class="w"> </span><span class="nf">Save</span><span class="p">(</span><span class="n">Order</span><span class="w"> </span><span class="n">o</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">_keys</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">OrderNo</span><span class="p">))</span>
+<span class="w">            </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">DuplicateOrderException</span><span class="p">(</span><span class="s">$"訂單編號重複：{o.OrderNo} 已經匯入過"</span><span class="p">);</span>
+<span class="w">        </span><span class="n">File</span><span class="p">.</span><span class="n">AppendAllText</span><span class="p">(</span><span class="n">_path</span><span class="p">,</span>
+<span class="w">            </span><span class="s">$"{o.OrderNo},{o.CustomerId},{o.OrderDate:yyyy-MM-dd},{o.Amount}\n"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>幾個重點：</p>
+<ul>
+<li><strong>用 <code>TextFieldParser</code> 讀 CSV。</strong> 它在 <code>Microsoft.VisualBasic.FileIO</code> 命名空間，.NET 8 內建，不用另外安裝套件，能正確處理雙引號裡的逗號，A1004 的 <code>"1,980"</code> 因此可以正常匯入。這是四個原因裡唯一屬於程式錯誤的，所以直接修掉。</li>
+<li><strong>資料有問題時丟出自訂的 <code>BadRowException</code></strong>，訊息寫清楚是哪個欄位、實際的值是什麼、預期是什麼。</li>
+<li><strong><code>catch ... when (...)</code> 只接住兩種例外</strong>：資料有問題、訂單重複。檔案讀不到、資料庫連不上這類問題不接，程式會直接失敗。</li>
+<li><strong>最後一行依失敗筆數回傳結束代碼。</strong> 有任何一筆失敗就回傳 1。</li>
+</ul>
+<p>用同一份檔案實際執行：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run --project OrderImportFixed -- orders.csv
+讀取 12 筆，成功 9 筆，失敗 3 筆
+  第 9 行  A1008  日期格式不符：2026/11/02（預期 yyyy-MM-dd）
+  第 12 行  A1011  客戶編號空白
+  第 13 行  A1003  訂單編號重複：A1003 已經匯入過
+結束代碼：1
+</code></pre></div>
+
+<p>日期格式和客戶編號空白這兩筆，程式沒有自己「猜」怎麼修，而是列出來交給負責資料的人：日期要不要接受斜線格式，應該先和資料提供方確認，確認後再改程式；客戶編號空白則要回頭補資料。重複的 A1003 照樣擋下，但現在有紀錄了。</p>
+<p>檔案不存在時，新版不再假裝成功：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run --project OrderImportFixed -- nofile.csv
+Unhandled exception. System.IO.FileNotFoundException: Could not find file '/opt/order-import/nofile.csv'.
+   at Microsoft.VisualBasic.FileIO.TextFieldParser.ValidatePath(String path)
+   ...（以下堆疊省略）
+結束代碼：134
+</code></pre></div>
+
+<p>134 是這次在 Linux 沙盒上的結果；在 Windows 上未處理例外的結束代碼是另一個數值（這一點本文沒有實際測試），重點是它不是 0，排程會把這次執行標成失敗。</p>
+<h2>套用到你的程式之前</h2>
+<ul>
+<li><strong>先決定「部分成功」要不要接受。</strong> 這個示範的做法是：好的資料照樣匯入，壞的列出來，整次執行回報失敗。如果你的資料不允許只匯入一部分（例如同一張訂單的明細分成好幾行），就要改成全部成功才寫入，之前那篇〈<a href="https://hn83320589.github.io/wenda-studio/blog/batch-safe-rerun/">批次跑到一半中斷</a>〉有談到交易的做法。</li>
+<li><strong>可以設一個門檻。</strong> 例如失敗超過一成就整批不匯入，因為那通常代表來源檔案的格式整個變了，而不是個別資料有問題。門檻要依你的資料決定，本文沒有示範。</li>
+<li><strong>結束代碼要有人看。</strong> 排程顯示失敗之後，還要有通知（寄信、傳訊息）才有意義；只是畫面變紅，沒有人會發現。</li>
+<li><strong>錯誤清單要交給對的人。</strong> <code>import-errors.csv</code> 要能讓負責資料的人拿到並處理，而不是留在主機上的某個資料夾裡。</li>
+<li><strong>其他語言也有一樣的問題。</strong> PHP 的 <code>catch (\Exception $e) {}</code>、Python 的 <code>except: pass</code>，效果都相同。本文的掃描程式只看 C#，其他語言要用對應的方法找。</li>
+</ul>
+<blockquote>
+<p>本文的三支程式（舊版匯入、新版匯入、catch 掃描）都在 Ubuntu 24.04 沙盒上用 .NET SDK 8.0.134（執行環境 .NET 8.0.34）實際編譯執行過，輸入是自行產生的 12 筆示範資料，文中的輸出與實際輸出相同；第一張圖是把指令輸出重排成卡片，數字未更動；檔案不存在那次的例外訊息只保留前兩行，其餘堆疊省略。<code>comm</code> 比對指令也在同一個沙盒上執行過。Windows 上的結束代碼、排程通知、資料庫的 <code>LEFT JOIN</code> 比對沒有實際執行。</p>
+</blockquote>
+<h2>學到什麼</h2>
+<ul>
+<li>「沒有報錯」和「沒有出錯」是兩件事。判斷一支匯入程式有沒有成功，要拿來源筆數和資料表筆數對，而不是看 log。</li>
+<li><code>catch</code> 接住錯誤之後，只有三種合理的處理：修正後繼續、記錄後繼續並在最後回報、往外丟讓程式失敗。什麼都不做的 catch，等於把問題延後到月底對帳才爆出來。</li>
+<li>不同的錯誤需要不同的處理：程式的錯要修，資料的問題要交給提供資料的人，重複的資料要擋但要留紀錄。把它們全部吞掉，就失去了分辨的機會。</li>
+<li>請 AI 寫程式時，「不要中斷」要說清楚是什麼意思：出錯的資料怎麼記、失敗怎麼讓排程知道。</li>
+</ul>
+<p>如果你手上也有一支「從來沒報過錯」、但結果總是對不太起來的程式，問達工作室可以幫你找出錯誤被藏在哪裡，改成出事時有人會知道的樣子。</p>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
