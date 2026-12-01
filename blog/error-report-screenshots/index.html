@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>錯誤訊息看不懂沒關係：截對這幾個地方、補一段話，工程師就能直接找到那一筆｜問達工作室</title>
+<meta name="description" content="回報系統問題時，你不需要看懂錯誤訊息，只要給出能讓工程師在 log 裡找到「那一筆」的線索：時間、帳號、做了什麼，還有畫面上那串看不懂的代碼。這篇用一個示範情境和一支實際執行過的小程式，說明每多一項資訊，工程師要翻的範圍會縮小多少，以及系統負責人怎麼讓錯誤畫面自己帶出線索。">
+<meta property="og:title" content="錯誤訊息看不懂沒關係：截對這幾個地方、補一段話，工程師就能直接找到那一筆｜問達工作室">
+<meta property="og:description" content="回報系統問題時，你不需要看懂錯誤訊息，只要給出能讓工程師在 log 裡找到「那一筆」的線索：時間、帳號、做了什麼，還有畫面上那串看不懂的代碼。這篇用一個示範情境和一支實際執行過的小程式，說明每多一項資訊，工程師要翻的範圍會縮小多少，以及系統負責人怎麼讓錯誤畫面自己帶出線索。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/error-report-screenshots/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>錯誤訊息看不懂沒關係：截對這幾個地方、補一段話，工程師就能直接找到那一筆</h1>
+<div class="meta"><span>2026-12-01</span><span>接手舊系統</span></div>
+<blockquote>
+<p>以下的系統名稱、帳號、訂單編號、時間都是虛構的，是為了說明而設計的示範情境。</p>
+</blockquote>
+<p>星期三下午，業務助理在群組裡傳了一張用手機拍的螢幕照片。螢幕反光，只看得出一個紅色框框和「發生錯誤」四個字，底下附一句：「出貨報表又壞了，很急。」</p>
+<p>負責系統的工程師開始追問：大概幾點？用哪個帳號？按了什麼？她已經把視窗關掉、重開了好幾次，記不太清楚，只記得「下午」。工程師只好打開出貨報表的程式從頭讀，想找出哪裡可能出錯。</p>
+<p>其實原因寫得清清楚楚，就躺在系統的 log 裡。問題是那一天的 log 有好幾千行，工程師不知道該看哪一行。</p>
+<p><strong>錯誤訊息看不懂沒關係，你不需要看懂。</strong> 工程師要的不是你幫忙解讀錯誤，而是能讓他在 log 裡找到「那一筆」的線索。這篇說明三件事：工程師拿到回報後實際在做什麼、回報時要截哪幾個地方，以及系統負責人可以怎麼讓錯誤畫面自己帶出線索。</p>
+<h2>工程師拿到回報，第一件事是翻 log</h2>
+<p>大部分的系統都會寫 log（系統紀錄檔）：幾點幾分、誰、做了什麼、成功或失敗、失敗的原因，一個動作一行。使用者畫面上通常只會看到「發生錯誤，請洽系統管理員」，真正的原因只寫在 log 裡。</p>
+<p>所以你回報的每一項資訊，對工程師來說都是一個篩選條件。為了讓這件事看得見，我做了一份示範 log：一天 4,240 行，其中 40 筆錯誤，來自 8 個帳號、各種不同的功能。再寫一支小程式，模擬回報內容每多一項，工程師能把範圍縮到多小。</p>
+<p>以下程式在 .NET 8 實際執行過（示範 log 由另一支 Python 小程式用固定亂數產生，內容全為虛構）：</p>
+<div class="hl"><pre><span></span><code><span class="k">using</span><span class="w"> </span><span class="nn">System.Globalization</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">System.Text.RegularExpressions</span><span class="p">;</span>
+
+<span class="c1">// 讀進一天的 log，只留 ERROR，拆出時間、帳號、追蹤碼、路徑、訊息</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">logFile</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"app-2026-11-26.log"</span><span class="p">;</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">lineRe</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="s">@"^(\S+ \S+) ERROR user=(\S+) trace=(\S+) (\S+ \S+) \d+ (.*)$"</span><span class="p">);</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">allLines</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">ReadLines</span><span class="p">(</span><span class="n">logFile</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">errors</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">allLines</span>
+<span class="w">    </span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">l</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">lineRe</span><span class="p">.</span><span class="n">Match</span><span class="p">(</span><span class="n">l</span><span class="p">))</span>
+<span class="w">    </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">m</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Success</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">m</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">LogError</span><span class="p">(</span>
+<span class="w">        </span><span class="n">DateTime</span><span class="p">.</span><span class="n">ParseExact</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">1</span><span class="p">].</span><span class="n">Value</span><span class="p">,</span><span class="w"> </span><span class="s">"yyyy-MM-dd HH:mm:ss.fff"</span><span class="p">,</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">),</span>
+<span class="w">        </span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">2</span><span class="p">].</span><span class="n">Value</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">3</span><span class="p">].</span><span class="n">Value</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">4</span><span class="p">].</span><span class="n">Value</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">5</span><span class="p">].</span><span class="n">Value</span><span class="p">))</span>
+<span class="w">    </span><span class="p">.</span><span class="n">ToList</span><span class="p">();</span>
+
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"這一天的 log 共 {allLines.Count} 行，其中錯誤 {errors.Count} 筆"</span><span class="p">);</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">();</span>
+
+<span class="c1">// 回報內容每多一項資訊，就多一個篩選條件</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">reported</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Label</span><span class="p">,</span><span class="w"> </span><span class="n">Func</span><span class="o">&lt;</span><span class="n">LogError</span><span class="p">,</span><span class="w"> </span><span class="kt">bool</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Filter</span><span class="p">)[]</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"只說「系統壞了」"</span><span class="p">,</span><span class="w">              </span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">true</span><span class="p">),</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"＋「下午」"</span><span class="p">,</span><span class="w">                    </span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">Time</span><span class="p">.</span><span class="n">Hour</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">12</span><span class="w"> </span><span class="k">and</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">18</span><span class="p">),</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"＋帳號 amy"</span><span class="p">,</span><span class="w">                    </span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">User</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"amy"</span><span class="p">),</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"＋時間 14:32（前後 3 分鐘）"</span><span class="p">,</span><span class="w">   </span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="n">Abs</span><span class="p">((</span><span class="n">e</span><span class="p">.</span><span class="n">Time</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">Time</span><span class="p">.</span><span class="n">Date</span><span class="p">.</span><span class="n">AddHours</span><span class="p">(</span><span class="mi">14</span><span class="p">).</span><span class="n">AddMinutes</span><span class="p">(</span><span class="mi">32</span><span class="p">)).</span><span class="n">TotalMinutes</span><span class="p">)</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">3</span><span class="p">),</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"＋畫面上的錯誤代碼 7f3a9c2e"</span><span class="p">,</span><span class="w">   </span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">Trace</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"7f3a9c2e"</span><span class="p">),</span>
+<span class="p">};</span>
+
+<span class="n">IEnumerable</span><span class="o">&lt;</span><span class="n">LogError</span><span class="o">&gt;</span><span class="w"> </span><span class="n">current</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">errors</span><span class="p">;</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="p">(</span><span class="n">label</span><span class="p">,</span><span class="w"> </span><span class="n">filter</span><span class="p">)</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">reported</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="n">current</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">current</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">filter</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"剩 {current.Count(),2} 筆  {label}"</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">();</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">current</span><span class="p">)</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"{e.Time:HH:mm:ss} {e.User} {e.Path}\n  {e.Message}"</span><span class="p">);</span>
+
+<span class="k">record</span><span class="w"> </span><span class="nf">LogError</span><span class="p">(</span><span class="n">DateTime</span><span class="w"> </span><span class="n">Time</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">User</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Trace</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Path</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Message</span><span class="p">);</span>
+</code></pre></div>
+
+<p>實際執行的輸出：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run --project LogSearch -- app-2026-11-26.log
+這一天的 log 共 4240 行，其中錯誤 40 筆
+
+剩 40 筆  只說「系統壞了」
+剩 21 筆  ＋「下午」
+剩  4 筆  ＋帳號 amy
+剩  2 筆  ＋時間 14:32（前後 3 分鐘）
+剩  1 筆  ＋畫面上的錯誤代碼 7f3a9c2e
+
+14:32:08 amy POST /reports/shipping/export
+  匯出失敗：訂單 S-24117 第 3 項的數量「12箱」無法轉換為數字
+</code></pre></div>
+
+<figure><img src="fig-1.png" alt="實際執行結果：回報內容每多一項，工程師要看的錯誤就少一大截" loading="lazy"><figcaption>實際執行結果：回報內容每多一項，工程師要看的錯誤就少一大截</figcaption></figure>
+<p>幾個值得注意的地方：</p>
+<ul>
+<li><strong>「下午」只砍掉一半。</strong> 光說「下午」，工程師還是要看 21 筆，而且不同人、不同功能的錯誤混在一起。</li>
+<li><strong>帳號加時間，就從 40 筆縮到 2 筆。</strong> 剩下的兩筆，是同一個人在一分多鐘內按了兩次匯出，錯誤內容完全一樣。到這裡已經足夠判斷了。</li>
+<li><strong>有錯誤代碼，直接剩 1 筆。</strong> 畫面上那串看不懂的英數字，是整張截圖裡最有用的部分。</li>
+</ul>
+<p>找到這一行之後，答案其實很單純：有一張訂單的數量被手動輸入成「12箱」，報表程式把它當數字處理時失敗。<strong>這是一筆資料的問題，不是程式壞掉。</strong> 先把那筆資料改回數字，報表就能匯出；接著才討論要不要在輸入時就擋下非數字。</p>
+<p>如果沒有這些線索，工程師很可能會像開頭那樣，從出貨報表的程式開始讀，花上大半天，最後才發現程式沒有錯。</p>
+<h2>回報時要截到的四個地方</h2>
+<p>下面是一個示意的錯誤畫面，標出截圖時一定要包含的位置：</p>
+<figure><img src="fig-2.png" alt="示意畫面：截圖要包含整個螢幕，這四個地方都要看得到" loading="lazy"><figcaption>示意畫面：截圖要包含整個螢幕，這四個地方都要看得到</figcaption></figure>
+<p>實際要做的是這三張圖，外加一段話：</p>
+<ol>
+<li><strong>錯誤畫面，整個螢幕。</strong> 不要裁切，也不要用手機拍。反光和角度會讓錯誤代碼看不清楚，裁切則常常剛好切掉網址列和右下角的時間。Windows 可以按 <code>Win + Shift + S</code>，Mac 按 <code>Command + Shift + 3</code>，手機上的 App 就用手機本身的截圖功能。</li>
+<li><strong>出錯前一步的畫面。</strong> 你選了哪個月份、填了什麼內容、按了哪個按鈕。很多錯誤只在特定條件下才會發生，例如只有 11 月的資料會錯。</li>
+<li><strong>錯誤訊息展開後的畫面。</strong> 如果訊息旁邊有「詳細資料」「顯示更多」之類的連結，點開再截一張。</li>
+</ol>
+<p>再補一段文字，照這個格式寫就夠了：</p>
+<div class="hl"><pre><span></span><code>時間：11/26 下午 2:32 左右（按了兩次，兩次都錯）
+帳號：amy
+在做什麼：出貨報表 → 月份選 2026-11 → 按「匯出」
+每次都會嗎：選 10 月可以匯出，11 月每次都錯
+別人會不會：還沒請別人試
+</code></pre></div>
+
+<p>最後兩行看起來像閒聊，其實很關鍵。工程師會用它們判斷問題出在哪一層：</p>
+<figure><img src="fig-3.svg" alt="回報裡的每一項，工程師分別拿來做什麼" loading="lazy"><figcaption>回報裡的每一項，工程師分別拿來做什麼</figcaption></figure>
+<p>開頭那個例子裡，「10 月可以、11 月不行」這一句，就已經在暗示是 11 月的某筆資料有問題，而不是匯出功能整個壞了。</p>
+<h2>截圖前，先做兩件事</h2>
+<p><strong>第一，先截圖，再重試。</strong> 看到錯誤時，下意識會按重新整理或關掉視窗再試一次。錯誤畫面一旦消失，錯誤代碼通常就找不回來了。先截，再試；如果重試成功，也請把「重試後就好了」一起告訴工程師，這本身就是線索。</p>
+<p><strong>第二，遮掉不該外流的資料，但不要遮線索。</strong> 截圖如果會傳到群組或寄給外部的工程師，先用圖片編輯把密碼、身分證字號、客戶的電話和地址塗掉。但時間、帳號、網址、錯誤代碼不要遮，那些是工程師要用的。</p>
+<h2>給系統負責人：讓錯誤畫面自己帶出線索</h2>
+<p>上面的做法有一個前提：系統的錯誤畫面上要有錯誤代碼，而且 log 裡記著同一組代碼。如果你的系統出錯時只顯示「發生錯誤」，使用者再怎麼認真截圖，也給不出那串代碼。</p>
+<p>這是可以補上的。以 ASP.NET Core 為例，把沒被處理的例外集中到一個地方：寫 log 時帶上錯誤代碼，同時在畫面上顯示同一組代碼和時間。以下程式在 .NET 8 實際執行過（前面的 <code>using</code>、建立 <code>builder</code> 和 log 格式設定省略）：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 沒被處理的例外一律交給這裡：寫進 log，並在畫面上顯示同一組錯誤代碼與時間</span>
+<span class="n">app</span><span class="p">.</span><span class="n">UseExceptionHandler</span><span class="p">(</span><span class="n">errorApp</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">errorApp</span><span class="p">.</span><span class="n">Run</span><span class="p">(</span><span class="k">async</span><span class="w"> </span><span class="n">ctx</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">ex</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">Features</span><span class="p">.</span><span class="n">Get</span><span class="o">&lt;</span><span class="n">IExceptionHandlerPathFeature</span><span class="o">&gt;</span><span class="p">();</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">code</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">Activity</span><span class="p">.</span><span class="n">Current</span><span class="o">?.</span><span class="n">TraceId</span><span class="p">.</span><span class="n">ToString</span><span class="p">()</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">TraceIdentifier</span><span class="p">)[.</span><span class="mf">.8</span><span class="p">];</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">now</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">DateTimeOffset</span><span class="p">.</span><span class="n">Now</span><span class="p">;</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">user</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">Request</span><span class="p">.</span><span class="n">Headers</span><span class="p">[</span><span class="s">"X-Demo-User"</span><span class="p">].</span><span class="n">ToString</span><span class="p">();</span><span class="w">   </span><span class="c1">// 示範用；實際系統從登入資訊取得</span>
+
+<span class="w">    </span><span class="n">app</span><span class="p">.</span><span class="n">Logger</span><span class="p">.</span><span class="n">LogError</span><span class="p">(</span><span class="n">ex</span><span class="o">?.</span><span class="n">Error</span><span class="p">,</span>
+<span class="w">        </span><span class="s">"user={User} trace={Code} {Method} {Path} 500 {Message}"</span><span class="p">,</span>
+<span class="w">        </span><span class="n">user</span><span class="p">,</span><span class="w"> </span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">Request</span><span class="p">.</span><span class="n">Method</span><span class="p">,</span><span class="w"> </span><span class="n">ex</span><span class="o">?.</span><span class="n">Path</span><span class="p">,</span><span class="w"> </span><span class="n">ex</span><span class="o">?.</span><span class="n">Error</span><span class="p">.</span><span class="n">Message</span><span class="p">);</span>
+
+<span class="w">    </span><span class="n">ctx</span><span class="p">.</span><span class="n">Response</span><span class="p">.</span><span class="n">StatusCode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">500</span><span class="p">;</span>
+<span class="w">    </span><span class="n">ctx</span><span class="p">.</span><span class="n">Response</span><span class="p">.</span><span class="n">ContentType</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"text/html; charset=utf-8"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">await</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">Response</span><span class="p">.</span><span class="n">WriteAsync</span><span class="p">(</span><span class="s">$"""</span>
+<span class="s">        &lt;h1&gt;系統發生錯誤&lt;/h1&gt;</span>
+<span class="s">        &lt;p&gt;請把整個畫面截圖給系統負責人，並告訴他你剛剛在做什麼。&lt;/p&gt;</span>
+<span class="s">        &lt;p&gt;錯誤代碼：&lt;b&gt;{code}&lt;/b&gt;&lt;br&gt;時間：{now:yyyy-MM-dd HH:mm:ss}（UTC{now:zzz}）&lt;br&gt;帳號：{user}&lt;/p&gt;</span>
+<span class="s">        """</span><span class="p">);</span>
+<span class="p">}));</span>
+
+<span class="c1">// 示範：出貨報表匯出時，遇到數量欄位不是數字的資料</span>
+<span class="n">app</span><span class="p">.</span><span class="n">MapPost</span><span class="p">(</span><span class="s">"/reports/shipping/export"</span><span class="p">,</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">qty</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"12箱"</span><span class="p">;</span><span class="w">   </span><span class="c1">// 模擬資料庫裡被手動輸入的數量</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="kt">int</span><span class="p">.</span><span class="n">TryParse</span><span class="p">(</span><span class="n">qty</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="n">_</span><span class="p">))</span>
+<span class="w">        </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">FormatException</span><span class="p">(</span><span class="s">$"匯出失敗：訂單 S-24117 第 3 項的數量「{qty}」無法轉換為數字"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Ok</span><span class="p">();</span>
+<span class="p">});</span>
+</code></pre></div>
+
+<p>用時區設為臺灣時間的環境啟動，再用 <code>curl</code> 觸發一次錯誤，實際的回應與 log 如下（錯誤代碼每次執行都不同；log 只留這一行，啟動訊息與堆疊省略）：</p>
+<div class="hl"><pre><span></span><code>$ curl -s -X POST -H "X-Demo-User: amy" http://localhost:5080/reports/shipping/export
+&lt;h1&gt;系統發生錯誤&lt;/h1&gt;
+&lt;p&gt;請把整個畫面截圖給系統負責人，並告訴他你剛剛在做什麼。&lt;/p&gt;
+&lt;p&gt;錯誤代碼：&lt;b&gt;4977015b&lt;/b&gt;&lt;br&gt;時間：2026-12-01 09:04:51（UTC+08:00）&lt;br&gt;帳號：amy&lt;/p&gt;
+
+（伺服器 log）
+2026-12-01 09:04:51 fail: ErrorPageDemo[0] user=amy trace=4977015b POST /reports/shipping/export 500 匯出失敗：訂單 S-24117 第 3 項的數量「12箱」無法轉換為數字
+</code></pre></div>
+
+<p>使用者看到的畫面長這樣：</p>
+<figure><img src="fig-4.png" alt="實際執行結果（依回應內容與 log 重繪）：使用者畫面上的代碼與時間，和伺服器 log 對得起來" loading="lazy"><figcaption>實際執行結果（依回應內容與 log 重繪）：使用者畫面上的代碼與時間，和伺服器 log 對得起來</figcaption></figure>
+<p>幾個設計上的考量：</p>
+<ul>
+<li><strong>畫面上只給代碼，不給錯誤細節。</strong> 「訂單 S-24117 數量無法轉換」這種內部訊息、程式堆疊，只寫進 log，不顯示給使用者看。一方面使用者看不懂，另一方面錯誤細節顯示在畫面上，等於把系統內部結構攤給任何人看。</li>
+<li><strong>時間標上時區。</strong> 伺服器如果用 UTC，畫面卻顯示臺灣時間，使用者回報的時間和 log 會差 8 小時。這類坑在〈<a href="https://hn83320589.github.io/wenda-studio/blog/timezone-after-deploy/">搬到雲端主機後，早上八點前的訂單從報表消失</a>〉寫過。</li>
+<li><strong>代碼只取前 8 碼，方便唸和抄。</strong> 長時間下來可能有重複，所以要搭配時間和帳號一起看，就不容易找錯。如果 log 會集中到 Seq、Elasticsearch 這類工具，可以另外記完整的 trace ID 方便關聯，畫面上仍然只顯示短碼。</li>
+</ul>
+<h2>結論</h2>
+<p>回報系統問題時，你不需要看懂錯誤訊息，也不需要猜原因。只要做到：</p>
+<ul>
+<li>先截圖，再重試</li>
+<li>截整個螢幕：網址列、帳號、錯誤代碼、右下角時間都要看得到</li>
+<li>補一段話：時間、帳號、做了什麼、每次都會嗎、別人會不會</li>
+<li>遮掉個資，但不要遮線索</li>
+</ul>
+<p>工程師拿到這些，多半能直接在 log 裡找到那一筆，而不是從程式碼的第一行開始讀。如果你的系統出錯時只有一句「發生錯誤」、log 裡也找不到對應的紀錄，這正是問達工作室平常在處理的事：先把線索找出來，再決定要修的是資料還是程式。</p>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
