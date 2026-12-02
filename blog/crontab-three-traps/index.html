@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>排程設成「每月第一個星期一」，結果連三天都寄出月結表：crontab 的三個坑，上線前先把執行時間印出來｜問達工作室</title>
+<meta name="description" content="一份看起來沒寫錯的 crontab，同時出了三個問題：月結表每天寄、11 月的月底備份沒做、每日匯出檔一個都沒有。原因分別是日期與星期兩欄是「或」、31 號不是每個月都有、指令裡的 % 被 cron 換成換行。這篇用一個示範情境，說明怎麼用一支小程式先印出「接下來會在什麼時候跑」，怎麼改，以及怎麼用 faketime 在測試機上模擬關鍵日期驗證。程式與 cron 都實際執行過。">
+<meta property="og:title" content="排程設成「每月第一個星期一」，結果連三天都寄出月結表：crontab 的三個坑，上線前先把執行時間印出來｜問達工作室">
+<meta property="og:description" content="一份看起來沒寫錯的 crontab，同時出了三個問題：月結表每天寄、11 月的月底備份沒做、每日匯出檔一個都沒有。原因分別是日期與星期兩欄是「或」、31 號不是每個月都有、指令裡的 % 被 cron 換成換行。這篇用一個示範情境，說明怎麼用一支小程式先印出「接下來會在什麼時候跑」，怎麼改，以及怎麼用 faketime 在測試機上模擬關鍵日期驗證。程式與 cron 都實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/crontab-three-traps/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>排程設成「每月第一個星期一」，結果連三天都寄出月結表：crontab 的三個坑，上線前先把執行時間印出來</h1>
+<div class="meta"><span>2026-12-02</span><span>排程與批次</span></div>
+<blockquote>
+<p>以下的系統名稱、路徑、時間都是虛構的，是為了說明而設計的示範情境。</p>
+</blockquote>
+<p>12 月 2 日星期三早上，會計傳訊息來：「月結對帳表不是每個月第一個星期一才寄嗎？這禮拜一寄了一次，昨天、今天又各寄一次。」</p>
+<p>同一天，負責備份的同事也發現兩件事：11 月底的月底備份沒有產生；放每日訂單匯出檔的資料夾，從排程上線那天起就是空的。三件事都沒有任何錯誤通知。</p>
+<p>這台主機上的排程全部寫在 crontab 裡，就三行：</p>
+<div class="hl"><pre><span></span><code># 每月第一個星期一 06:00 寄月結對帳表
+0 6 1-7 * 1   /opt/shop/bin/monthly-statement.sh
+# 每月最後一天 23:00 做月底備份
+0 23 31 * *   /opt/shop/bin/month-end-backup.sh
+# 每天 01:30 匯出訂單
+30 1 * * *    /opt/shop/bin/export-orders.sh &gt; /var/backups/shop/orders-$(date +%Y%m%d).csv
+</code></pre></div>
+
+<p>每一行單獨看都很合理：「1～7 日」加上「星期一」，就是第一個星期一；「31 號 23:00」，就是月底。三支腳本手動執行也都正常。<strong>問題不在腳本，在 cron 怎麼讀這幾行。</strong></p>
+<h2>第一步：先別改，把「接下來會在什麼時候跑」印出來</h2>
+<p>排程的問題很難用「看」的發現，因為我們讀 crontab 時，腦中會自動套上自己想要的意思。比較可靠的做法是讓程式照 cron 的規則，把每一行接下來的執行時間列出來，再拿去和預期的日曆對照。</p>
+<p>下面這支 C# 小程式就是做這件事。它不需要安裝任何套件，讀一個 crontab 檔，照 Linux cron 的規則列出每一行接下來的 N 次執行時間，並且對兩種寫法提出警告：日期與星期同時限定、指令裡有沒跳脫的 <code>%</code>。</p>
+<div class="hl"><pre><span></span><code><span class="c1">// CronPreview：把 crontab 每一行「接下來會在什麼時候執行」列出來</span>
+<span class="c1">// 用法：dotnet run -- &lt;crontab 檔&gt; [起算時間 yyyy-MM-dd HH:mm] [列出幾次]</span>
+<span class="c1">// 規則依 Linux cron（Vixie cron 3.0pl1）：</span>
+<span class="c1">//   日期與星期兩欄都有限定時，只要其中一欄符合就執行；任一欄以 * 開頭時，兩欄都要符合。</span>
+<span class="c1">// 只支援數字、*、範圍 a-b、清單 a,b、間隔 /n；不支援 jan、mon 這類名稱與 @daily 這類寫法。</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">System.Globalization</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">System.Text.RegularExpressions</span><span class="p">;</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">file</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"crontab.txt"</span><span class="p">;</span>
+<span class="kt">var</span><span class="w"> </span><span class="k">from</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1</span>
+<span class="w">    </span><span class="o">?</span><span class="w"> </span><span class="n">DateTime</span><span class="p">.</span><span class="n">ParseExact</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="s">"yyyy-MM-dd HH:mm"</span><span class="p">,</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">)</span>
+<span class="w">    </span><span class="p">:</span><span class="w"> </span><span class="n">DateTime</span><span class="p">.</span><span class="n">Now</span><span class="p">;</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">count</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">6</span><span class="p">;</span>
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">week</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">[</span><span class="s">"日"</span><span class="p">,</span><span class="w"> </span><span class="s">"一"</span><span class="p">,</span><span class="w"> </span><span class="s">"二"</span><span class="p">,</span><span class="w"> </span><span class="s">"三"</span><span class="p">,</span><span class="w"> </span><span class="s">"四"</span><span class="p">,</span><span class="w"> </span><span class="s">"五"</span><span class="p">,</span><span class="w"> </span><span class="s">"六"</span><span class="p">];</span>
+
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">raw</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">ReadLines</span><span class="p">(</span><span class="n">file</span><span class="p">))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">line</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">raw</span><span class="p">.</span><span class="n">Trim</span><span class="p">();</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">line</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">line</span><span class="p">.</span><span class="n">StartsWith</span><span class="p">(</span><span class="sc">'#'</span><span class="p">))</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span><span class="w">                       </span><span class="c1">// 空行、註解</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">Regex</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">line</span><span class="p">,</span><span class="w"> </span><span class="s">@"^[A-Za-z_][A-Za-z0-9_]*\s*="</span><span class="p">))</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span><span class="w">     </span><span class="c1">// MAILTO=... 這類環境設定</span>
+
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">line</span><span class="p">.</span><span class="n">Split</span><span class="p">((</span><span class="kt">char</span><span class="p">[]</span><span class="o">?</span><span class="p">)</span><span class="k">null</span><span class="p">,</span><span class="w"> </span><span class="mi">6</span><span class="p">,</span><span class="w"> </span><span class="n">StringSplitOptions</span><span class="p">.</span><span class="n">RemoveEmptyEntries</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">6</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"{line}\n  無法解析：欄位不足\n"</span><span class="p">);</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"{string.Join(' ', f[..5]),-16}{f[5]}"</span><span class="p">);</span>
+
+<span class="w">    </span><span class="n">HashSet</span><span class="o">&lt;</span><span class="kt">int</span><span class="o">&gt;</span><span class="w"> </span><span class="n">min</span><span class="p">,</span><span class="w"> </span><span class="n">hour</span><span class="p">,</span><span class="w"> </span><span class="n">dom</span><span class="p">,</span><span class="w"> </span><span class="n">mon</span><span class="p">,</span><span class="w"> </span><span class="n">dow</span><span class="p">;</span>
+<span class="w">    </span><span class="k">try</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">min</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">59</span><span class="p">);</span><span class="w"> </span><span class="n">hour</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">23</span><span class="p">);</span><span class="w"> </span><span class="n">dom</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">31</span><span class="p">);</span>
+<span class="w">        </span><span class="n">mon</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">3</span><span class="p">],</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">12</span><span class="p">);</span><span class="w"> </span><span class="n">dow</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">4</span><span class="p">],</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">7</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">FormatException</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  無法解析：{ex.Message}\n"</span><span class="p">);</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">dow</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="mi">7</span><span class="p">))</span><span class="w"> </span><span class="n">dow</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="mi">0</span><span class="p">);</span><span class="w">                                       </span><span class="c1">// 7 和 0 都是星期日</span>
+
+<span class="w">    </span><span class="kt">bool</span><span class="w"> </span><span class="n">domStar</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">[</span><span class="mi">2</span><span class="p">].</span><span class="n">StartsWith</span><span class="p">(</span><span class="sc">'*'</span><span class="p">),</span><span class="w"> </span><span class="n">dowStar</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">[</span><span class="mi">4</span><span class="p">].</span><span class="n">StartsWith</span><span class="p">(</span><span class="sc">'*'</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">domStar</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="n">dowStar</span><span class="p">)</span>
+<span class="w">        </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"  ！日期與星期都有限定：兩者是「或」，任一個符合就會執行"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">Regex</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">5</span><span class="p">],</span><span class="w"> </span><span class="s">@"(?&lt;!\\)%"</span><span class="p">))</span>
+<span class="w">        </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"  ！指令裡有沒跳脫的 %：cron 會把它換成換行，% 後面的內容不會被當成指令"</span><span class="p">);</span>
+
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">t</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">DateTime</span><span class="p">(</span><span class="k">from</span><span class="p">.</span><span class="n">Year</span><span class="p">,</span><span class="w"> </span><span class="k">from</span><span class="p">.</span><span class="n">Month</span><span class="p">,</span><span class="w"> </span><span class="k">from</span><span class="p">.</span><span class="n">Day</span><span class="p">,</span><span class="w"> </span><span class="k">from</span><span class="p">.</span><span class="n">Hour</span><span class="p">,</span><span class="w"> </span><span class="k">from</span><span class="p">.</span><span class="n">Minute</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">).</span><span class="n">AddMinutes</span><span class="p">(</span><span class="mi">1</span><span class="p">);</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">end</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">AddYears</span><span class="p">(</span><span class="mi">5</span><span class="p">);</span><span class="w"> </span><span class="n">t</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">end</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">count</span><span class="p">;</span><span class="w"> </span><span class="n">t</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">AddMinutes</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">min</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">t</span><span class="p">.</span><span class="n">Minute</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="n">hour</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">t</span><span class="p">.</span><span class="n">Hour</span><span class="p">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="o">!</span><span class="n">mon</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">t</span><span class="p">.</span><span class="n">Month</span><span class="p">))</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span>
+<span class="w">        </span><span class="kt">bool</span><span class="w"> </span><span class="n">d</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">dom</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">t</span><span class="p">.</span><span class="n">Day</span><span class="p">),</span><span class="w"> </span><span class="n">w</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">dow</span><span class="p">.</span><span class="n">Contains</span><span class="p">((</span><span class="kt">int</span><span class="p">)</span><span class="n">t</span><span class="p">.</span><span class="n">DayOfWeek</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">domStar</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">dowStar</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">d</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">w</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">d</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">w</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  {t:yyyy-MM-dd} ({week[(int)t.DayOfWeek]}) {t:HH:mm}"</span><span class="p">);</span>
+<span class="w">            </span><span class="n">n</span><span class="o">++</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="n">n</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"  五年內都不會執行\n"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="k">static</span><span class="w"> </span><span class="n">HashSet</span><span class="o">&lt;</span><span class="kt">int</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Parse</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">field</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">lo</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">hi</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="k">set</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">HashSet</span><span class="o">&lt;</span><span class="kt">int</span><span class="o">&gt;</span><span class="p">();</span>
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">part</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">field</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">','</span><span class="p">))</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Regex</span><span class="p">.</span><span class="n">Match</span><span class="p">(</span><span class="n">part</span><span class="p">,</span><span class="w"> </span><span class="s">@"^(\*|(\d+)(?:-(\d+))?)(?:/(\d+))?$"</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">m</span><span class="p">.</span><span class="n">Success</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">FormatException</span><span class="p">(</span><span class="s">$"看不懂「{part}」"</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">int</span><span class="w"> </span><span class="n">a</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">2</span><span class="p">].</span><span class="n">Success</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">2</span><span class="p">].</span><span class="n">Value</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">lo</span><span class="p">;</span>
+<span class="w">        </span><span class="kt">int</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">3</span><span class="p">].</span><span class="n">Success</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">3</span><span class="p">].</span><span class="n">Value</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">2</span><span class="p">].</span><span class="n">Success</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">a</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">hi</span><span class="p">;</span>
+<span class="w">        </span><span class="kt">int</span><span class="w"> </span><span class="n">step</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">4</span><span class="p">].</span><span class="n">Success</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Groups</span><span class="p">[</span><span class="mi">4</span><span class="p">].</span><span class="n">Value</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">a</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">lo</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">hi</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">a</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">step</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">FormatException</span><span class="p">(</span><span class="s">$"「{part}」超出 {lo}～{hi}"</span><span class="p">);</span>
+<span class="w">        </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">a</span><span class="p">;</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="n">b</span><span class="p">;</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">step</span><span class="p">)</span><span class="w"> </span><span class="k">set</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="n">v</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">set</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>用原本的 crontab，從 11 月 29 日起算、每行列 10 次：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：三行排程接下來的執行時間（第三行每天都跑，後面 8 次省略）" loading="lazy"><figcaption>實際執行結果：三行排程接下來的執行時間（第三行每天都跑，後面 8 次省略）</figcaption></figure>
+<p>圖中箭頭與說明文字是事後加上的標註，其餘是程式的實際輸出。三個問題一次全部現形。</p>
+<h2>坑一：日期和星期同時寫，是「或」不是「且」</h2>
+<p>Ubuntu 的 crontab 說明文件（<code>man 5 crontab</code>）寫得很清楚：日期（第 3 欄）和星期（第 5 欄）兩欄都有限定時，<strong>只要其中一欄符合，就會執行</strong>。文件裡的例子是 <code>30 4 1,15 * 5</code>：每月 1 號、15 號的 4:30，再加上每個星期五。</p>
+<p>所以 <code>0 6 1-7 * 1</code> 的意思是「每月 1～7 日每天 06:00，再加上每個星期一 06:00」。11 月 30 日是星期一，寄了一次；12 月 1 日、2 日落在 1～7 日，又各寄一次。會計看到的，完全符合 cron 的規則。</p>
+<p>還有一個細節：只要其中一欄是以 <code>*</code> 開頭，就變回「兩欄都要符合」。<code>0 6 * * 1</code> 就是單純的每個星期一；連 <code>*/2</code> 這種寫法也算以 <code>*</code> 開頭，<code>0 6 */2 * 1</code> 是「單數日的星期一」，實際測試時 12 月 7 日有執行、14 日沒有。</p>
+<figure><img src="fig-2.svg" alt="cron 怎麼判斷「今天算不算」：日期欄與星期欄的規則" loading="lazy"><figcaption>cron 怎麼判斷「今天算不算」：日期欄與星期欄的規則</figcaption></figure>
+<p>cron 的五個欄位沒辦法直接表達「第一個星期一」。做法是<strong>時間欄位只限定其中一個，另一個條件寫進指令裡判斷</strong>：</p>
+<div class="hl"><pre><span></span><code>0 6 * * 1      [ "$(date +\%d)" -le 7 ] &amp;&amp; /opt/shop/bin/monthly-statement.sh
+</code></pre></div>
+
+<p>每個星期一都會被叫起來，但只有日期 ≤ 7 時才真的執行。<code>date +%d</code> 會補零（例如 <code>08</code>），<code>[ "08" -le 7 ]</code> 在 sh 裡會當成十進位數字比較，結果是不成立，這點實際測過。<code>%</code> 前面的反斜線是為了下一個坑。</p>
+<h2>坑二：31 號不是每個月都有</h2>
+<p><code>0 23 31 * *</code> 只會在有 31 日的月份執行，11 月、2 月、4 月、6 月、9 月都會跳過，而且不會有任何錯誤。cron 不會把它解讀成「月底」，只是忠實地等一個不存在的日期。</p>
+<p>標準的 cron 欄位沒有「月底」這種寫法。常見的做法是 28～31 日每天都檢查一次，<strong>明天是 1 號，今天才是月底</strong>：</p>
+<div class="hl"><pre><span></span><code>0 23 28-31 * * [ "$(date -d tomorrow +\%d)" = "01" ] &amp;&amp; /opt/shop/bin/month-end-backup.sh
+</code></pre></div>
+
+<p><code>date -d tomorrow</code> 是 Linux（GNU coreutils）的寫法，macOS 等 BSD 系統的 <code>date</code> 不支援 <code>-d</code> 這種用法，本文沒有在這些系統上測試。</p>
+<h2>坑三：指令裡的 % 會被換成換行</h2>
+<p>第三行最隱蔽。crontab 說明文件寫著：指令中的 <code>%</code> 如果沒有用反斜線跳脫，會被換成換行，<strong>第一個 <code>%</code> 之後的內容會被當成指令的標準輸入</strong>。</p>
+<p>所以 cron 實際交給 sh 執行的只有這一段：</p>
+<div class="hl"><pre><span></span><code>/opt/shop/bin/export-orders.sh &gt; /var/backups/shop/orders-$(date +
+</code></pre></div>
+
+<p>括號沒關，sh 直接回報語法錯誤，匯出程式根本沒被執行，自然也沒有檔案。錯誤訊息去哪了？cron 會把指令的輸出寄給 crontab 的擁有者。這次測試時用一支假的 sendmail 把信攔下來，內容是這樣（<code>X-Cron-Env</code> 等標頭省略）：</p>
+<div class="hl"><pre><span></span><code>From: root (Cron Daemon)
+To: root
+Subject: Cron &lt;root@vm&gt; /opt/shop/bin/export-orders.sh &gt; /var/backups/shop/orders-$(date +
+
+/bin/sh: 1: Syntax error: end of file unexpected (expecting ")")
+</code></pre></div>
+
+<p>主旨直接顯示了指令在 <code>%</code> 的地方被切斷。但很多主機根本沒有設定寄信，這時 cron 只會在系統 log 留一行 <code>No MTA installed, discarding output</code>，錯誤訊息本身就這樣被丟掉了。這是第三件事沒有任何錯誤通知的原因；至於前兩件事，在 cron 看來根本不是錯誤，它只是照規則執行。</p>
+<p>改法有兩種：</p>
+<ul>
+<li><strong>把 <code>%</code> 寫成 <code>\%</code></strong>，例如 <code>$(date +\%Y\%m\%d)</code>。這個寫法實際測過可以正常產生檔案。</li>
+<li><strong>把組檔名的邏輯搬進腳本</strong>，crontab 裡只留一個指令。比較推薦這個做法，腳本可以手動執行、可以加註解，也不用記得 cron 的跳脫規則：</li>
+</ul>
+<div class="hl"><pre><span></span><code><span class="ch">#!/bin/sh</span>
+<span class="c1"># /opt/shop/bin/export-orders-daily.sh</span>
+<span class="nb">set</span><span class="w"> </span>-e
+<span class="nv">out</span><span class="o">=</span><span class="s2">"/var/backups/shop/orders-</span><span class="k">$(</span>date<span class="w"> </span>+%Y%m%d<span class="k">)</span><span class="s2">.csv"</span>
+/opt/shop/bin/export-orders.sh<span class="w"> </span>&gt;<span class="w"> </span><span class="s2">"</span><span class="nv">$out</span><span class="s2">"</span>
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"匯出 </span><span class="nv">$out</span><span class="s2">"</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>/var/log/shop-demo.log
+</code></pre></div>
+
+<h2>改好之後，用 faketime 模擬關鍵日期再驗證一次</h2>
+<p>改好的 crontab：</p>
+<div class="hl"><pre><span></span><code># 每月第一個星期一 06:00：只限定星期，「1～7 日」交給指令判斷
+0 6 * * 1      [ "$(date +\%d)" -le 7 ] &amp;&amp; /opt/shop/bin/monthly-statement.sh
+# 每月最後一天 23:00：28～31 日都檢查，明天是 1 號才執行
+0 23 28-31 * * [ "$(date -d tomorrow +\%d)" = "01" ] &amp;&amp; /opt/shop/bin/month-end-backup.sh
+# 每天 01:30 匯出訂單：檔名的組法搬進腳本，crontab 裡不出現 %
+30 1 * * *     /opt/shop/bin/export-orders-daily.sh
+</code></pre></div>
+
+<p>CronPreview 只看前五個欄位，指令裡的 <code>[ ... ]</code> 判斷它管不到，所以第一行會列出每個星期一。這部分要另外驗證。</p>
+<p>總不能等到下個月底才知道改得對不對。這裡用 <code>faketime</code> 讓 cron 以為「現在」是某個關鍵日期的前 10 秒，跑 20 秒後停下來，看哪些工作被執行。下面是測試用的小腳本（只在測試環境用，不要在正式主機上跑，它會覆蓋目前使用者的 crontab）：</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/bin/bash</span>
+<span class="c1"># 用法：run-at.sh &lt;crontab 檔&gt; "&lt;yyyy-mm-dd HH:MM:SS&gt;"</span>
+<span class="c1"># 用 faketime 讓 cron 以為現在是指定時間（時鐘會繼續往前走），跑 20 秒後停止，</span>
+<span class="c1"># 再列出這段時間裡被執行的工作與 cron 寄出的信。</span>
+<span class="c1"># 工作本身也透過 LD_PRELOAD 使用模擬時間（從下一分鐘整點起算），date 才會回傳模擬的日期。</span>
+<span class="nv">next</span><span class="o">=</span><span class="k">$(</span>env<span class="w"> </span>-u<span class="w"> </span>TZ<span class="w"> </span>date<span class="w"> </span>-d<span class="w"> </span><span class="s2">"</span><span class="nv">$2</span><span class="s2"> 10 seconds"</span><span class="w"> </span><span class="s1">'+%F %T'</span><span class="k">)</span>
+<span class="o">{</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"LD_PRELOAD=/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1"</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"FAKETIME=@</span><span class="nv">$next</span><span class="s2">"</span>
+<span class="w">  </span>cat<span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="o">}</span><span class="w"> </span>&gt;<span class="w"> </span>/tmp/crontab.run
+crontab<span class="w"> </span>/tmp/crontab.run
+pkill<span class="w"> </span>-x<span class="w"> </span>cron<span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="p">;</span><span class="w"> </span>sleep<span class="w"> </span><span class="m">1</span><span class="p">;</span><span class="w"> </span>rm<span class="w"> </span>-f<span class="w"> </span>/var/run/crond.pid
+:<span class="w"> </span>&gt;<span class="w"> </span>/var/log/shop-demo.log<span class="p">;</span><span class="w"> </span>rm<span class="w"> </span>-f<span class="w"> </span>/var/mail-capture/*<span class="w"> </span>/var/backups/shop/*
+env<span class="w"> </span>-u<span class="w"> </span>TZ<span class="w"> </span>faketime<span class="w"> </span><span class="s2">"</span><span class="nv">$2</span><span class="s2">"</span><span class="w"> </span>cron<span class="w"> </span>-f<span class="w"> </span>-L<span class="w"> </span><span class="m">0</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="w"> </span><span class="p">&amp;</span>
+sleep<span class="w"> </span><span class="m">20</span>
+pkill<span class="w"> </span>-x<span class="w"> </span>cron<span class="p">;</span><span class="w"> </span><span class="nb">wait</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"== 模擬時間 </span><span class="k">$(</span>date<span class="w"> </span>-d<span class="w"> </span><span class="s2">"</span><span class="nv">$2</span><span class="s2">"</span><span class="w"> </span><span class="s1">'+%F %a %R'</span><span class="k">)</span><span class="s2"> 起 20 秒 =="</span>
+<span class="k">if</span><span class="w"> </span><span class="o">[</span><span class="w"> </span>-s<span class="w"> </span>/var/log/shop-demo.log<span class="w"> </span><span class="o">]</span><span class="p">;</span><span class="w"> </span><span class="k">then</span><span class="w"> </span>sed<span class="w"> </span><span class="s1">'s/^/  執行：/'</span><span class="w"> </span>/var/log/shop-demo.log<span class="p">;</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"  （沒有工作被執行）"</span><span class="p">;</span><span class="w"> </span><span class="k">fi</span>
+<span class="k">for</span><span class="w"> </span>m<span class="w"> </span><span class="k">in</span><span class="w"> </span>/var/mail-capture/*<span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span><span class="o">[</span><span class="w"> </span>-e<span class="w"> </span><span class="s2">"</span><span class="nv">$m</span><span class="s2">"</span><span class="w"> </span><span class="o">]</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">{</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"  cron 寄出的信："</span><span class="p">;</span><span class="w"> </span>sed<span class="w"> </span><span class="s1">'s/^/    | /'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$m</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="o">}</span><span class="p">;</span><span class="w"> </span><span class="k">done</span>
+<span class="nb">true</span>
+</code></pre></div>
+
+<p>兩支示範腳本被執行時，會在 <code>/var/log/shop-demo.log</code> 寫一行「寄出月結對帳表」或「月底備份」；<code>/var/mail-capture/</code> 是假 sendmail 存信的地方。這裡跑的是真正的 cron 程式，只有時間是模擬的。原本和改好的 crontab 各跑一輪，結果整理如下：</p>
+<figure><img src="fig-3.png" alt="實際執行結果：用 faketime 模擬關鍵日期，原本與改好的 crontab 各跑一次" loading="lazy"><figcaption>實際執行結果：用 faketime 模擬關鍵日期，原本與改好的 crontab 各跑一次</figcaption></figure>
+<p>每一格都是 <code>run-at.sh</code> 實際跑出來的結果，表格是把它的輸出整理成對照。改好之後，八個關鍵時間點全部符合預期，包括 2027 年 2 月只有 28 天的月底。</p>
+<h2>套用到你的主機之前</h2>
+<ul>
+<li><strong>改判斷之前，先確認腳本能不能被多跑或少跑一次。</strong> 原本的寫法已經讓月結表多寄了好幾次，如果腳本會寫入資料（例如月結入帳），要先查清楚這幾天多跑的結果有沒有寫進資料庫，再決定怎麼清。</li>
+<li><strong><code>[ ... ] &amp;&amp; 指令</code> 在條件不成立時，整行的結束代碼是 1。</strong> cron 本身不會因此寄信，但如果你另外用工具監控排程的結束代碼，非第一個星期一的星期一可能會被標成失敗。這種情況把判斷寫進腳本、不符合時 <code>exit 0</code>。</li>
+<li><strong>確認 cron 的輸出有人收得到。</strong> 主機沒有設定寄信時，所有錯誤訊息都會被丟掉。最少也要在每一行把輸出導到 log 檔（例如 <code>&gt;&gt; /var/log/xxx.log 2&gt;&amp;1</code>），並且有人會去看。</li>
+<li><strong>cron 用的是主機的時區。</strong> 時區相關的問題可以參考〈<a href="https://hn83320589.github.io/wenda-studio/blog/timezone-after-deploy/">搬到雲端主機後，早上八點前的訂單從報表消失</a>〉。</li>
+<li><strong>其他排程工具的規則不一定一樣。</strong> 本文只驗證 Linux 的 cron；其他排程工具或框架內建排程的語法看起來相似，但日期與星期的解讀方式、支援的寫法要看各自的文件。</li>
+</ul>
+<figure><img src="fig-4.svg" alt="排程上線前的檢查順序" loading="lazy"><figcaption>排程上線前的檢查順序</figcaption></figure>
+<blockquote>
+<p>本文的 CronPreview 在 Ubuntu 24.04 沙盒上用 .NET SDK 8.0.134 實際編譯執行過，列出的時間另外用 Python 的 croniter 套件交叉比對，結果相同。cron 的測試用的是 Ubuntu 24.04 的 cron 3.0pl1-184ubuntu2 與 faketime 0.9.10，<code>run-at.sh</code> 的輸出與文中整理的表格一致；cron 寄出的信是用一支把內容存成檔案的假 sendmail 攔下來的，<code>X-Cron-Env</code> 標頭因為含有測試用的設定而省略。<code>[ "08" -le 7 ]</code>、<code>\%</code> 跳脫寫法、<code>*/2</code> 的判斷，以及拿掉 sendmail 後 cron 留下的 <code>No MTA installed, discarding output</code> 也都實際測過。macOS／BSD 的 <code>date</code>、其他排程工具的行為沒有實際測試。</p>
+</blockquote>
+<h2>學到什麼</h2>
+<ul>
+<li>crontab 的日期欄和星期欄同時限定時是「或」。要表達「第幾個星期幾」，只限定其中一欄，另一個條件寫進指令或腳本。</li>
+<li>cron 沒有「月底」，<code>31</code> 只會在有 31 天的月份執行。用 28～31 日加上「明天是不是 1 號」判斷。</li>
+<li>crontab 指令裡的 <code>%</code> 會被換成換行。組檔名、帶日期的指令，搬進腳本最保險。</li>
+<li>讀 crontab 時，人會看到自己想要的意思。上線前先用程式把接下來的執行時間印出來，再用 faketime 在測試機上模擬關鍵日期，比等到月底才發現便宜得多。</li>
+</ul>
+<p>如果你的主機上也有一份「沒人敢動」的 crontab，排程有時多跑、有時沒跑，卻找不到任何錯誤紀錄，問達工作室可以幫你逐行查出它實際會在什麼時候執行，改到每一行都跟你想的一樣。</p>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
