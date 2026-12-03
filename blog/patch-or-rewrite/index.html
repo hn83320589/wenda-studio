@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>新廠商說「整個重寫比較快」：先查問題集中在哪、舊規則會不會消失，再決定修補還是重寫｜問達工作室</title>
+<meta name="description" content="系統用了好幾年、小問題不斷，新廠商建議整個重寫。要不要答應，不該看程式碼漂不漂亮，而是先回答三個問題：問題集中在哪裡、重寫後舊規則會不會消失、舊平台還能不能安全地跑。這篇用一個示範情境，附上兩支實際執行過的 C# 小程式：一支從 git 紀錄找出修錯最集中的檔案與模組，一支拿舊系統的實收運費對照新規格，找出規格書漏掉的規則，最後整理成一張判斷表。">
+<meta property="og:title" content="新廠商說「整個重寫比較快」：先查問題集中在哪、舊規則會不會消失，再決定修補還是重寫｜問達工作室">
+<meta property="og:description" content="系統用了好幾年、小問題不斷，新廠商建議整個重寫。要不要答應，不該看程式碼漂不漂亮，而是先回答三個問題：問題集中在哪裡、重寫後舊規則會不會消失、舊平台還能不能安全地跑。這篇用一個示範情境，附上兩支實際執行過的 C# 小程式：一支從 git 紀錄找出修錯最集中的檔案與模組，一支拿舊系統的實收運費對照新規格，找出規格書漏掉的規則，最後整理成一張判斷表。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/patch-or-rewrite/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>新廠商說「整個重寫比較快」：先查問題集中在哪、舊規則會不會消失，再決定修補還是重寫</h1>
+<div class="meta"><span>2026-12-03</span><span>接手舊系統</span></div>
+<blockquote>
+<p>以下的公司、系統名稱、檔案、訂單與時間都是虛構的示範情境；程式在示範資料上實際執行過。</p>
+</blockquote>
+<p>一家賣機車零件的網路商店，訂單系統用了七年，當初寫系統的外包工程師早就不接了。這一年來，運費算錯、月報表對不上的問題每隔幾週就出現一次，每次都是臨時找人修。</p>
+<p>新找來的廠商看過程式碼後說：「架構太舊，到處都是補丁，建議整個重寫，大概要半年。」同時附上一份新系統的規格書。</p>
+<p>老闆想知道的只有一件事：<strong>真的要重寫嗎？還是修一修就好？</strong></p>
+<h2>把「要不要重寫」換成三個查得到答案的問題</h2>
+<p>「程式碼很亂」通常是真的，但它不足以決定要不要重寫。七年的系統，很少有不亂的。真正影響決定的是這三件事：</p>
+<ol>
+<li><strong>問題集中在哪裡？</strong> 如果一年來的問題都集中在一兩塊，要處理的就是那一兩塊，不是整套系統。</li>
+<li><strong>重寫之後，舊規則會不會消失？</strong> 重寫最大的風險往往不是新程式寫不好，而是舊程式默默在做、卻沒有寫在任何文件裡的規則，在重寫時被漏掉。</li>
+<li><strong>舊平台還能不能安全地跑下去？</strong> 這題決定「先不動」是不是一個選項。</li>
+</ol>
+<p>前兩題可以用資料回答，下面各用一支小程式示範。</p>
+<h2>第一題：問題集中在哪裡？</h2>
+<p>只要系統有用版本控制（git），每一次修改都留下了紀錄：改了哪些檔案、改了幾行、commit 訊息寫了什麼。把最近一年的紀錄匯出來，就能算出「修錯」最常動到哪些檔案。這種做法常被稱為熱點（hotspot）分析。</p>
+<p>先在專案目錄匯出紀錄。這一步只是讀取，不會改到任何東西，也可以請目前的維護者跑完把檔案傳給你：</p>
+<div class="hl"><pre><span></span><code>git<span class="w"> </span>log<span class="w"> </span>--no-merges<span class="w"> </span>--since<span class="o">=</span><span class="m">2025</span>-12-01<span class="w"> </span>--date<span class="o">=</span>short<span class="w"> </span>--format<span class="o">=</span><span class="s2">"--%h|%ad|%s"</span><span class="w"> </span>--numstat<span class="w"> </span>&gt;<span class="w"> </span>changes.txt
+</code></pre></div>
+
+<p>下面這支 C# 程式讀這個檔案，用 commit 訊息判斷哪些是修錯，再統計每個檔案、每個模組（第一層資料夾）被修錯動到的次數：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// HotspotReport：從 git log 統計「修錯」集中在哪些檔案、哪些模組</span>
+<span class="c1">// 先在專案目錄產生紀錄檔（只看最近一年、不含 merge）：</span>
+<span class="c1">//   git log --no-merges --since=2025-12-01 --date=short --format="--%h|%ad|%s" --numstat &gt; changes.txt</span>
+<span class="c1">// 用法：dotnet run -- changes.txt [列出幾個檔案]</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">System.Text.RegularExpressions</span><span class="p">;</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">file</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"changes.txt"</span><span class="p">;</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">top</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">8</span><span class="p">;</span>
+
+<span class="c1">// 哪些 commit 算「修錯」：依你們團隊寫 commit 訊息的習慣調整</span>
+<span class="c1">// 注意：「修改」不算，所以用「修正、修復」而不是單一個「修」字</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">isFixPattern</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="s">@"修正|修復|錯誤|\bfix|\bbug|hotfix"</span><span class="p">,</span><span class="w"> </span><span class="n">RegexOptions</span><span class="p">.</span><span class="n">IgnoreCase</span><span class="p">);</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">commits</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Subject</span><span class="p">,</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="n">IsFix</span><span class="p">,</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Path</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">Lines</span><span class="p">)</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Files</span><span class="p">)</span><span class="o">&gt;</span><span class="p">();</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">line</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">ReadLines</span><span class="p">(</span><span class="n">file</span><span class="p">))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">line</span><span class="p">.</span><span class="n">StartsWith</span><span class="p">(</span><span class="s">"--"</span><span class="p">))</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">subject</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">line</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">'|'</span><span class="p">,</span><span class="w"> </span><span class="mi">3</span><span class="p">)[</span><span class="mi">2</span><span class="p">];</span>
+<span class="w">        </span><span class="n">commits</span><span class="p">.</span><span class="n">Add</span><span class="p">((</span><span class="n">subject</span><span class="p">,</span><span class="w"> </span><span class="n">isFixPattern</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">subject</span><span class="p">),</span><span class="w"> </span><span class="k">new</span><span class="p">()));</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">else</span><span class="w"> </span><span class="nf">if</span><span class="w"> </span><span class="p">(</span><span class="n">line</span><span class="p">.</span><span class="n">Trim</span><span class="p">()</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">commits</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">line</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">'\t'</span><span class="p">);</span><span class="w">                        </span><span class="c1">// 新增行數 \t 刪除行數 \t 路徑</span>
+<span class="w">        </span><span class="kt">int</span><span class="w"> </span><span class="n">lines</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"-"</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="mi">1</span><span class="p">]);</span><span class="w">   </span><span class="c1">// 二進位檔顯示 "-"</span>
+<span class="w">        </span><span class="n">commits</span><span class="p">[</span><span class="o">^</span><span class="mi">1</span><span class="p">].</span><span class="n">Files</span><span class="p">.</span><span class="n">Add</span><span class="p">((</span><span class="n">p</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="n">lines</span><span class="p">));</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="kt">int</span><span class="w"> </span><span class="n">total</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">commits</span><span class="p">.</span><span class="n">Count</span><span class="p">,</span><span class="w"> </span><span class="n">fixes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">commits</span><span class="p">.</span><span class="n">Count</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">IsFix</span><span class="p">);</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"期間內 commit：{total}，其中修錯：{fixes}（{Pct(fixes, total)}）\n"</span><span class="p">);</span>
+
+<span class="c1">// 一、檔案熱點：每個檔案被幾次修錯 commit 動到</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">byFile</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">commits</span>
+<span class="w">    </span><span class="p">.</span><span class="n">SelectMany</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">Files</span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">Path</span><span class="p">,</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">Lines</span><span class="p">,</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">IsFix</span><span class="p">)))</span>
+<span class="w">    </span><span class="p">.</span><span class="n">GroupBy</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">Path</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">g</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="p">(</span><span class="n">Path</span><span class="p">:</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Key</span><span class="p">,</span><span class="w"> </span><span class="n">Fix</span><span class="p">:</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Count</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">IsFix</span><span class="p">),</span><span class="w"> </span><span class="n">All</span><span class="p">:</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Count</span><span class="p">(),</span><span class="w"> </span><span class="n">Lines</span><span class="p">:</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Sum</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">Lines</span><span class="p">)))</span>
+<span class="w">    </span><span class="p">.</span><span class="n">OrderByDescending</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">Fix</span><span class="p">).</span><span class="n">ThenByDescending</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">All</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="n">ToList</span><span class="p">();</span>
+
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"檔案熱點（依修錯次數，前 {top} 名）"</span><span class="p">);</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"  修錯  修改  增刪行數  檔案"</span><span class="p">);</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">byFile</span><span class="p">.</span><span class="n">Take</span><span class="p">(</span><span class="n">top</span><span class="p">))</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  {f.Fix,4}  {f.All,4}  {f.Lines,8}  {f.Path}"</span><span class="p">);</span>
+
+<span class="c1">// 二、模組：以第一層資料夾當模組，一個 commit 在同一模組只算一次</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">byModule</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">commits</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">IsFix</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="n">SelectMany</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">Files</span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Module</span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">Path</span><span class="p">)).</span><span class="n">Distinct</span><span class="p">())</span>
+<span class="w">    </span><span class="p">.</span><span class="n">GroupBy</span><span class="p">(</span><span class="n">m</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">m</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">g</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="p">(</span><span class="n">Module</span><span class="p">:</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Key</span><span class="p">,</span><span class="w"> </span><span class="n">Fix</span><span class="p">:</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Count</span><span class="p">()))</span>
+<span class="w">    </span><span class="p">.</span><span class="n">OrderByDescending</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">Fix</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="n">ToList</span><span class="p">();</span>
+
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"\n各模組被修錯 commit 動到的次數（一個 commit 可能跨模組）"</span><span class="p">);</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">byModule</span><span class="p">)</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  {m.Module,-12}{m.Fix,4}  {Pct(m.Fix, fixes),6}  {new string('█', m.Fix)}"</span><span class="p">);</span>
+
+<span class="c1">// 三、集中度：修錯 commit 裡，有動到前 3 名檔案的比例</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">top3</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">byFile</span><span class="p">.</span><span class="n">Take</span><span class="p">(</span><span class="mi">3</span><span class="p">).</span><span class="n">Select</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">Path</span><span class="p">).</span><span class="n">ToHashSet</span><span class="p">();</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">hitTop3</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">commits</span><span class="p">.</span><span class="n">Count</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">IsFix</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">c</span><span class="p">.</span><span class="n">Files</span><span class="p">.</span><span class="n">Any</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">top3</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">Path</span><span class="p">)));</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"\n期間內被改過的檔案共 {byFile.Count} 個；修錯 commit 中，有動到前 3 名檔案的：{hitTop3}/{fixes}（{Pct(hitTop3, fixes)}）"</span><span class="p">);</span>
+
+<span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">Module</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">path</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">path</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="sc">'/'</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">path</span><span class="p">[..</span><span class="n">path</span><span class="p">.</span><span class="n">IndexOf</span><span class="p">(</span><span class="sc">'/'</span><span class="p">)]</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"(根目錄)"</span><span class="p">;</span>
+<span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">Pct</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">a</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">b</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"-"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">$"{100.0 * a / b:0.0}%"</span><span class="p">;</span>
+</code></pre></div>
+
+<p>在示範的系統上執行：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：一年內的修錯集中在運費（紅）與報表（橙）兩個模組" loading="lazy"><figcaption>實際執行結果：一年內的修錯集中在運費（紅）與報表（橙）兩個模組</figcaption></figure>
+<p>這份結果說的事情很清楚：</p>
+<ul>
+<li>一年 108 個 commit，將近一半是在修錯。這和「小問題不斷」的感覺一致。</li>
+<li>但修錯不是平均分散的。<strong>運費模組（Shipping）出現在 52.9% 的修錯 commit 裡</strong>，報表模組（Reports）佔 23.5%，其他模組一年只被修錯動到 1～6 次。</li>
+<li>前 3 名檔案出現在 70.6% 的修錯 commit 裡；其中前兩名都在運費模組。</li>
+</ul>
+<p>換句話說，這不是一套「到處都在壞」的系統，而是運費這一塊特別不穩，月報表次之。這時候要討論的是「運費模組要不要重寫」，而不是整套系統。</p>
+<p><strong>沒有用 git 怎麼辦？</strong> 把過去一年的維修紀錄（工單、Email、LINE 回報）整理成一張表，每筆標上是哪個功能出問題，算法一樣：看問題是不是集中在少數功能。</p>
+<h2>第二題：重寫後，舊規則會不會消失？</h2>
+<p>新廠商的規格書裡，運費規則寫得很清楚：</p>
+<blockquote>
+<p>基本運費 80 元；小計滿 1,000 元免運；離島加 100 元；大型件每件加 150 元；貨到付款加 30 元。</p>
+</blockquote>
+<p>問題是：這份規格是訪談店裡的人整理出來的，而人會忘記。舊系統跑了七年，中間加過什麼特例，很可能只有程式碼知道。</p>
+<p>要確認規格書有沒有漏，不必先讀懂舊程式。訂單資料表裡存著<strong>每一筆訂單實際收了多少運費</strong>，那就是舊規則最完整的紀錄。把最近三個月訂單計算運費需要的欄位匯出來：</p>
+<div class="hl"><pre><span></span><code>訂單編號,小計,離島,大型件數,會員等級,付款方式,實收運費
+S26090001,1100,N,0,一般,信用卡,0
+S26090002,1230,N,0,一般,信用卡,0
+S26090003,180,N,0,一般,信用卡,80
+S26090004,970,Y,0,一般,信用卡,180
+</code></pre></div>
+
+<p>然後用規格書的規則重算一次，和實收運費對照。對不上的訂單，再依特徵（滿千、離島、大型件、VIP、貨到付款）分組，同一組的差異通常指向同一條沒寫進規格的規則：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// FeeCompare：拿舊系統「實際收過的運費」對照新規則，找出規格書沒寫到的規則</span>
+<span class="c1">// orders.csv 欄位：訂單編號,小計,離島,大型件數,會員等級,付款方式,實收運費</span>
+<span class="c1">// 用法：dotnet run -- orders.csv</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">file</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"orders.csv"</span><span class="p">;</span>
+
+<span class="c1">// 新系統依規格書寫的運費規則：</span>
+<span class="c1">// 基本 80 元；小計滿 1,000 免運；離島加 100；大型件每件加 150；貨到付款加 30</span>
+<span class="k">static</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">NewFee</span><span class="p">(</span><span class="n">Order</span><span class="w"> </span><span class="n">o</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">Subtotal</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">1000</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">80</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Island</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">100</span><span class="p">;</span>
+<span class="w">    </span><span class="n">fee</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">150</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">BulkyItems</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Payment</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"貨到付款"</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">30</span><span class="p">;</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">fee</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">ReadLines</span><span class="p">(</span><span class="n">file</span><span class="p">).</span><span class="n">Skip</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">l</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">l</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">','</span><span class="p">))</span>
+<span class="w">    </span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Order</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span><span class="w"> </span><span class="n">c</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"Y"</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="mi">3</span><span class="p">]),</span><span class="w"> </span><span class="n">c</span><span class="p">[</span><span class="mi">4</span><span class="p">],</span><span class="w"> </span><span class="n">c</span><span class="p">[</span><span class="mi">5</span><span class="p">],</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="mi">6</span><span class="p">])))</span>
+<span class="w">    </span><span class="p">.</span><span class="n">ToList</span><span class="p">();</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">diffs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">orders</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">o</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">NewFee</span><span class="p">(</span><span class="n">o</span><span class="p">)</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">ChargedFee</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"訂單 {orders.Count} 筆，新規則算出的運費與實收不同：{diffs.Count} 筆（{100.0 * diffs.Count / orders.Count:0.0}%）\n"</span><span class="p">);</span>
+
+<span class="c1">// 用訂單特徵分組：同一組的差異，通常是同一條沒寫進規格的規則</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  筆數  {Pad("</span><span class="err">特徵</span><span class="s">", 30)}實收 → 新規則（範例訂單）"</span><span class="p">);</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">g</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">diffs</span><span class="p">.</span><span class="n">GroupBy</span><span class="p">(</span><span class="n">Tags</span><span class="p">).</span><span class="n">OrderByDescending</span><span class="p">(</span><span class="n">g</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Count</span><span class="p">()))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">First</span><span class="p">();</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  {g.Count(),4}  {Pad(g.Key, 30)}{o.ChargedFee,4} → {NewFee(o),-4}（{o.No}）"</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="c1">// 每個特徵：出現在多少筆不一致的訂單裡</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"\n各特徵的不一致比例"</span><span class="p">);</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="p">(</span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">has</span><span class="p">)</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">Features</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">all</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">orders</span><span class="p">.</span><span class="n">Count</span><span class="p">(</span><span class="n">has</span><span class="p">),</span><span class="w"> </span><span class="n">bad</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">diffs</span><span class="p">.</span><span class="n">Count</span><span class="p">(</span><span class="n">has</span><span class="p">);</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  {Pad(name, 10)}{bad,3} / {all,-4}（{(all == 0 ? 0 : 100.0 * bad / all),4:0.0}%）"</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">Tags</span><span class="p">(</span><span class="n">Order</span><span class="w"> </span><span class="n">o</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">    </span><span class="kt">string</span><span class="p">.</span><span class="n">Join</span><span class="p">(</span><span class="s">"、"</span><span class="p">,</span><span class="w"> </span><span class="n">Features</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">Has</span><span class="p">(</span><span class="n">o</span><span class="p">)).</span><span class="n">Select</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">Name</span><span class="p">).</span><span class="n">DefaultIfEmpty</span><span class="p">(</span><span class="s">"（無）"</span><span class="p">));</span>
+
+<span class="c1">// 中文字在終端機佔兩格，補空白時要算進去，欄位才對得齊</span>
+<span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">Pad</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">s</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">width</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">string</span><span class="p">(</span><span class="sc">' '</span><span class="p">,</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="n">Max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">width</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Sum</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">c</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mh">0x2E80</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">)));</span>
+
+<span class="k">record</span><span class="w"> </span><span class="nf">Order</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">No</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">Subtotal</span><span class="p">,</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="n">Island</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">BulkyItems</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Level</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Payment</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">ChargedFee</span><span class="p">);</span>
+
+<span class="k">static</span><span class="w"> </span><span class="k">partial</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">Program</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">static</span><span class="w"> </span><span class="nf">readonly</span><span class="w"> </span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Name</span><span class="p">,</span><span class="w"> </span><span class="n">Func</span><span class="o">&lt;</span><span class="n">Order</span><span class="p">,</span><span class="w"> </span><span class="kt">bool</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Has</span><span class="p">)[]</span><span class="w"> </span><span class="n">Features</span><span class="w"> </span><span class="o">=</span>
+<span class="w">    </span><span class="na">[</span>
+<span class="na">        ("滿千", o =&gt; o.Subtotal &gt;= 1000),</span>
+<span class="na">        ("離島", o =&gt; o.Island),</span>
+<span class="na">        ("大型件", o =&gt; o.BulkyItems &gt; 0),</span>
+<span class="na">        ("VIP", o =&gt; o.Level == "VIP"),</span>
+<span class="na">        ("貨到付款", o =&gt; o.Payment == "貨到付款"),</span>
+<span class="na">    ]</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>示範資料共 1,200 筆訂單：</p>
+<figure><img src="fig-2.png" alt="實際執行結果：照規格書算，94 筆訂單的運費與實收不同" loading="lazy"><figcaption>實際執行結果：照規格書算，94 筆訂單的運費與實收不同</figcaption></figure>
+<p>最大的兩組差異很好讀：</p>
+<ul>
+<li><strong>VIP、0 → 80</strong>：舊系統沒向 VIP 收運費（這一組都沒有大型件），規格書沒有這條。</li>
+<li><strong>滿千、離島、180 → 100</strong>：舊系統的離島訂單滿千也不免運，規格書寫成滿千一律免運。</li>
+</ul>
+<p>其他組都是這兩條規則加上其他特徵的組合。下面的比例也指向同一個方向：VIP 訂單有 67.6% 對不上，離島有 38.8%，其他特徵都在 8% 以下。</p>
+<p>有了方向，再回頭讀程式碼就只需要找兩個地方。在 <code>Shipping/ShippingFeeCalculator.cs</code> 裡搜尋 VIP 和離島，可以找到這段判斷（示範用，已簡化）：</p>
+<div class="hl"><pre><span></span><code><span class="k">static</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">LegacyFee</span><span class="p">(</span><span class="n">Order</span><span class="w"> </span><span class="n">o</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">80</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Island</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">100</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Subtotal</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">1000</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="n">o</span><span class="p">.</span><span class="n">Island</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="n">fee</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">150</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">BulkyItems</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Level</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"VIP"</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">BulkyItems</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w">   </span><span class="c1">// 2021/03 老闆交代：VIP 免運</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Payment</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"貨到付款"</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">30</span><span class="p">;</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">fee</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>規格書漏了兩條：<strong>離島不適用滿千免運</strong>，以及 <strong>VIP 免運，但有大型件時照收</strong>。如果照規格書直接上線，在示範資料裡，每 100 筆訂單就有將近 8 筆運費算得和以前不一樣：VIP 顧客突然被收運費，非 VIP 的離島滿千訂單則少收 80 元。</p>
+<p>把這兩條補進新規則再跑一次：</p>
+<div class="hl"><pre><span></span><code><span class="k">static</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">NewFee</span><span class="p">(</span><span class="n">Order</span><span class="w"> </span><span class="n">o</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">80</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Island</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">100</span><span class="p">;</span><span class="w">                          </span><span class="c1">// 離島加 100，而且不適用滿千免運</span>
+<span class="w">    </span><span class="k">else</span><span class="w"> </span><span class="nf">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Subtotal</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">1000</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="n">fee</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">150</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">BulkyItems</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Level</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"VIP"</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">BulkyItems</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="c1">// VIP 免運，但有大型件時照收</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">Payment</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"貨到付款"</span><span class="p">)</span><span class="w"> </span><span class="n">fee</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="mi">30</span><span class="p">;</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">fee</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>訂單 1200 筆，新規則算出的運費與實收不同：0 筆（0.0%）
+</code></pre></div>
+
+<p>這支對照程式的用處不只是找漏洞。之後不論是整體重寫還是只重寫運費模組，<strong>它就是驗收標準</strong>：新程式算出來的結果和舊系統的實收紀錄對不上，就還不能上線。</p>
+<p>反過來說，如果一個模組的規則還沒辦法用這種方式鎖住（例如結果沒有存下來、或者資料量太少），重寫它的風險就很高。這時候比較安全的順序是先修補，同時在舊系統加上紀錄，把輸入和輸出存一段時間，再來談重寫。</p>
+<h2>第三題：舊平台還能不能安全地跑？</h2>
+<p>這題不需要寫程式，但要逐項確認：</p>
+<ul>
+<li>作業系統、執行環境（例如 .NET、PHP）、資料庫的版本，是否還在原廠的支援期內、還有安全更新。</li>
+<li>用到的套件，能不能在一台全新的主機上重新裝起來。裝不起來，代表主機一壞就很難救回來。</li>
+<li>串接的外部服務（金流、物流、簡訊）有沒有公告要停用舊版介面。</li>
+<li>有沒有人能在測試機上，照著步驟把整套系統跑起來。</li>
+</ul>
+<p>示範情境裡，執行環境與資料庫都還在支援期內，系統也能在測試機上重建，所以「平台撐不住」不是重寫的理由。如果結果相反，例如核心執行環境已經停止支援、升級幾乎等於改寫，那天平就會往重寫倒。</p>
+<h2>一張判斷表</h2>
+<p>三題的答案整理起來，就是這張表。每一列各自看，往同一欄集中的越多，越傾向那個選擇：</p>
+<table>
+<thead>
+<tr>
+<th>看什麼</th>
+<th>傾向修補</th>
+<th>傾向局部重寫</th>
+<th>傾向整體重寫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>修錯集中在哪</td>
+<td>少數幾個檔案</td>
+<td>一兩個模組，模組內很多檔案都在修</td>
+<td>平均散在各模組，修好一處又壞另一處</td>
+</tr>
+<tr>
+<td>舊規則能不能鎖住</td>
+<td>規則只在程式碼裡，還沒辦法對照</td>
+<td>該模組已能用實際資料對照</td>
+<td>大部分規則有文件或測試，且已對照過</td>
+</tr>
+<tr>
+<td>舊平台</td>
+<td>執行環境、資料庫、套件都還有更新</td>
+<td>部分元件停止支援，但可以單獨替換</td>
+<td>核心執行環境停止支援，升級等於改寫</td>
+</tr>
+<tr>
+<td>未來一年的需求</td>
+<td>流程穩定，只有小改</td>
+<td>某一塊要大改（例如換物流商）</td>
+<td>營運方式要大改，舊結構撐不住</td>
+</tr>
+<tr>
+<td>能不能邊跑邊換</td>
+<td>不需要換</td>
+<td>新模組能和舊模組並行，逐一切換</td>
+<td>只能一次切換，需要完整的回退計畫</td>
+</tr>
+</tbody>
+</table>
+<p>照著問題的順序走，就是下面這張流程：</p>
+<figure><img src="fig-3.svg" alt="修補還是重寫：依序回答三個問題" loading="lazy"><figcaption>修補還是重寫：依序回答三個問題</figcaption></figure>
+<p>套回示範情境：</p>
+<ul>
+<li><strong>運費模組：局部重寫。</strong> 修錯集中、規則已經能用實收運費對照。新模組上線前先和舊模組並行，每天跑一次對照，連續一段時間差異為 0 再切換。</li>
+<li><strong>月報表：修補。</strong> 問題集中在 <code>MonthlyReport.cs</code> 一個檔案。先拿已經確認正確的幾個月報表當標準答案，修完逐月對照。</li>
+<li><strong>其他模組：維持現狀，正常維護。</strong></li>
+</ul>
+<p>要處理的範圍，從「整套系統」縮小到一個模組和一個檔案。</p>
+<h2>套用到你的系統之前</h2>
+<ul>
+<li><strong>修錯次數是線索，不是判決。</strong> 某個檔案修得多，可能是它最常被用到，也可能是需求一直在變。打開那幾個 commit 看實際改了什麼，再下結論。</li>
+<li><strong>commit 訊息要寫得出東西才算得出來。</strong> 如果訊息全是「update」，程式分不出哪些是修錯；這時改用維修紀錄。判斷修錯的關鍵字也要依你們的習慣調整，例如「修改」不能算成修錯。</li>
+<li><strong>對照用的資料要涵蓋特殊情況。</strong> 三個月的訂單可能沒遇過年節、活動、停運等情況；筆數很少的特徵（例如只有幾筆的組合）要另外確認。</li>
+<li><strong>確認「實收」真的是系統算的。</strong> 如果客服會手動調整運費，要先把手動調整過的訂單排除，否則會把人為修改誤當成規則。</li>
+<li><strong>範例的 CSV 解析很陽春。</strong> <code>Split(',')</code> 只適合欄位裡不會出現逗號的資料；匯出地址、備註這類欄位時，要改用正式的 CSV 解析套件。</li>
+<li><strong>全程只讀資料，不動舊系統。</strong> 匯出 git 紀錄和訂單資料都不會改到正式環境；如果要在舊系統加紀錄，那是一次正式的修改，要照一般上線流程走。</li>
+</ul>
+<p>接手前不知道系統有哪些東西，可以先看〈<a href="https://hn83320589.github.io/wenda-studio/blog/legacy-system-map/">沒有文件的系統，一天內畫出它的樣子</a>〉；決定修補之後，改欄位前的檢查可以參考〈<a href="https://hn83320589.github.io/wenda-studio/blog/column-change-impact/">「只是把電話拆成兩欄」，隔天報表、出貨單、後台存檔一起壞</a>〉。</p>
+<blockquote>
+<p>本文的 HotspotReport 與 FeeCompare 在 Ubuntu 24.04 沙盒上用 .NET SDK 8.0.134 實際編譯執行，文中的執行結果與實際輸出一致（圖中的顏色為說明用）。示範用的 git 紀錄（108 個 commit）和 1,200 筆訂單，是用固定亂數種子的腳本產生的虛構資料；HotspotReport 的修錯數與前 3 名檔案另外用 Python 交叉比對過，結果相同。文中的 <code>LegacyFee</code> 與補上規則後的 <code>NewFee</code>，也都在同一份訂單上實際執行過，與實收運費的差異都是 0 筆。Windows 與其他版本控制工具的情況沒有實際測試。</p>
+</blockquote>
+<h2>學到什麼</h2>
+<ul>
+<li>「程式碼很亂」不足以決定要不要重寫。先回答三個問題：問題集中在哪、舊規則會不會消失、舊平台還能不能安全地跑。</li>
+<li>問題集中在哪，可以從 git 紀錄或維修紀錄算出來。集中在一兩塊，就處理那一兩塊。</li>
+<li>舊系統的規則，記錄在它算出來的每一筆結果裡。拿實際資料對照新規格，比訪談更容易找出沒人記得的特例。</li>
+<li>這份對照就是之後重寫的驗收標準。還沒辦法對照的模組，先修補、先記錄，再談重寫。</li>
+</ul>
+<p>如果你也正在考慮要不要把舊系統打掉重做，問達工作室可以先替它量一次：問題集中在哪、哪些規則只存在程式碼裡，讓你拿著資料再做決定。</p>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
