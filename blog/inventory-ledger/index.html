@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系統說還有 12 盒，倉庫只數到 7 盒：庫存別直接改數字，改成每次異動記一筆流水帳｜問達工作室</title>
+<meta name="description" content="庫存欄位只存結果，數字一旦對不上，就沒有任何線索能查是哪一步改錯。這篇用一個示範情境，說明庫存流水帳怎麼設計：每次異動記一筆原因、單號與經手人，所有入口走同一個程序，用唯一鍵擋重複，每晚對帳抓出繞過流水帳的舊程式。文中 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:title" content="系統說還有 12 盒，倉庫只數到 7 盒：庫存別直接改數字，改成每次異動記一筆流水帳｜問達工作室">
+<meta property="og:description" content="庫存欄位只存結果，數字一旦對不上，就沒有任何線索能查是哪一步改錯。這篇用一個示範情境，說明庫存流水帳怎麼設計：每次異動記一筆原因、單號與經手人，所有入口走同一個程序，用唯一鍵擋重複，每晚對帳抓出繞過流水帳的舊程式。文中 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/inventory-ledger/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>系統說還有 12 盒，倉庫只數到 7 盒：庫存別直接改數字，改成每次異動記一筆流水帳</h1>
+<div class="meta"><span>2026-12-04</span><span>開發實作</span></div>
+<p>12 月 3 日下班前盤點，倉管回報：「M8 不鏽鋼螺絲，系統寫 12 盒，架上只有 7 盒。」</p>
+<p>第一個反應通常是「有人拿了沒登記」或「出貨點錯」。但翻了這幾天的出貨單，數量都對；問了倉庫，也沒人動過。最後只能在後台把 12 改成 7，然後祈禱下次不要再發生。</p>
+<p>問題是：差的那 5 盒到底去哪了？系統答不出來。不是因為程式有多複雜，而是因為它從一開始就只記了「現在剩幾盒」，沒有記「為什麼變成這個數字」。</p>
+<p>以下的商店、商品、單號、帳號與時間都是虛構的示範情境。文中的 SQL 都在 Ubuntu 24.04、MariaDB 10.11.14 用示範資料實際執行過，輸出與文中相同。</p>
+<h2>原本的設計：四個地方各自去改同一個數字</h2>
+<p>先看原本的資料表。庫存就是商品表上的一個欄位：</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span><span class="w"> </span><span class="n">sku</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">),</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">50</span><span class="p">),</span>
+<span class="w">  </span><span class="n">stock</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w"> </span><span class="n">updated_at</span><span class="w"> </span><span class="n">DATETIME</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>系統裡會改這個欄位的地方有四個：結帳時扣、進貨時加、取消訂單時加回、後台商品編輯可以直接改數字。把這一週的異動照順序重演一次：</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- 11/28 後台商品編輯：盤點後直接把數字改成 10</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span><span class="w">          </span><span class="n">updated_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'2026-11-28 17:40'</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">101</span><span class="p">;</span>
+<span class="c1">-- 12/01 進貨入庫功能</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span><span class="w">  </span><span class="n">updated_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'2026-12-01 09:05'</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">101</span><span class="p">;</span>
+<span class="c1">-- 12/01 結帳 API：SO-1041 買 8 盒</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">8</span><span class="p">,</span><span class="w">   </span><span class="n">updated_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'2026-12-01 11:32'</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">101</span><span class="p">;</span>
+<span class="c1">-- 12/02 結帳 API：SO-1042 買 5 盒</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w">   </span><span class="n">updated_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'2026-12-02 10:15'</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">101</span><span class="p">;</span>
+<span class="c1">-- 12/02 客服在後台取消 SO-1042，加回 5 盒</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w">   </span><span class="n">updated_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'2026-12-02 16:48'</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">101</span><span class="p">;</span>
+<span class="c1">-- 12/03 凌晨「未付款逾時自動取消」批次，又把 SO-1042 取消一次</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span><span class="w">   </span><span class="n">updated_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'2026-12-03 02:00'</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">101</span><span class="p">;</span>
+<span class="c1">-- 12/03 結帳 API：SO-1043 買 15 盒</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">15</span><span class="p">,</span><span class="w">  </span><span class="n">updated_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'2026-12-03 14:20'</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">101</span><span class="p">;</span>
+</code></pre></div>
+
+<p>註解是為了讓你看懂才加的。真實情況是：這七句 SQL 分散在四支不同的程式裡，執行完什麼都沒留下。重演完，資料庫裡能查到的只有這一列：</p>
+<div class="hl"><pre><span></span><code>+-----+------------+-------+---------------------+
+| id  | sku        | stock | updated_at          |
++-----+------------+-------+---------------------+
+| 101 | BLT-M8-100 |    12 | 2026-12-03 14:20:00 |
++-----+------------+-------+---------------------+
+</code></pre></div>
+
+<p>真正的原因在倒數第二句：SO-1042 被客服取消了一次，凌晨的批次又取消了一次，5 盒被加回兩次。架上的實際數量是 10 + 20 − 8 − 15 = 7（SO-1042 取消了，貨沒有出去），系統卻是 12。</p>
+<p>但只看這一列，你不會知道有 SO-1042 這張單，更不會知道它被加回兩次。<code>updated_at</code> 只告訴你最後一次是誰改的，前面六次全部被蓋掉了。要追，只能去翻每支程式的 log（如果有寫的話），再一筆一筆拼回去。</p>
+<figure><img src="fig-1.svg" alt="上方：每個入口直接改同一個數字，改完不留痕跡；下方：每個入口都記一筆異動，庫存是加總出來的" loading="lazy"><figcaption>上方：每個入口直接改同一個數字，改完不留痕跡；下方：每個入口都記一筆異動，庫存是加總出來的</figcaption></figure>
+<h2>改成流水帳：每次異動記一筆，庫存是加總出來的</h2>
+<p>做法跟記帳一樣：不直接改餘額，而是每一筆收支各記一行，餘額由全部加總得出。庫存的「收支」就是每一次進貨、出庫、退回、盤點差異。</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">    </span><span class="nb">INT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">sku</span><span class="w">   </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">name</span><span class="w">  </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">50</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">stock</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="mi">0</span><span class="w">          </span><span class="c1">-- 快取：只能由 move_stock 更新，永遠等於流水帳合計</span>
+<span class="p">);</span>
+
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">stock_movements</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">         </span><span class="nb">BIGINT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">product_id</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">qty</span><span class="w">        </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">              </span><span class="c1">-- 正數入庫、負數出庫</span>
+<span class="w">  </span><span class="n">reason</span><span class="w">     </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">      </span><span class="c1">-- 為什麼動</span>
+<span class="w">  </span><span class="n">ref_no</span><span class="w">     </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">      </span><span class="c1">-- 哪一張單據造成的</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w"> </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="k">CURRENT_TIMESTAMP</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_by</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">      </span><span class="c1">-- 誰（或哪支程式）動的</span>
+<span class="w">  </span><span class="n">note</span><span class="w">       </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">200</span><span class="p">)</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">fk_move_product</span><span class="w"> </span><span class="k">FOREIGN</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">product_id</span><span class="p">)</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">),</span>
+<span class="w">  </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">ck_move_qty</span><span class="w">     </span><span class="k">CHECK</span><span class="w"> </span><span class="p">(</span><span class="n">qty</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">),</span>
+<span class="w">  </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">ck_move_reason</span><span class="w">  </span><span class="k">CHECK</span><span class="w"> </span><span class="p">(</span><span class="n">reason</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span><span class="s1">'期初'</span><span class="p">,</span><span class="w"> </span><span class="s1">'進貨'</span><span class="p">,</span><span class="w"> </span><span class="s1">'訂單出庫'</span><span class="p">,</span><span class="w"> </span><span class="s1">'取消退回'</span><span class="p">,</span><span class="w"> </span><span class="s1">'盤點調整'</span><span class="p">,</span><span class="w"> </span><span class="s1">'更正'</span><span class="p">)),</span>
+<span class="w">  </span><span class="k">KEY</span><span class="w"> </span><span class="n">ix_move_product</span><span class="w"> </span><span class="p">(</span><span class="n">product_id</span><span class="p">,</span><span class="w"> </span><span class="n">id</span><span class="p">)</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>欄位不多，重點在幾條規則：</p>
+<ol>
+<li><strong>只新增，不修改、不刪除。</strong> 記錯了不去改那一筆，而是再記一筆「更正」把它沖回來。這樣每一次錯誤和修正都看得到。</li>
+<li><strong>數量帶正負號。</strong> 入庫是正數、出庫是負數，目前庫存就是 <code>SUM(qty)</code>，不用依原因判斷要加還是減。</li>
+<li><strong>每一筆都要回答四個問題：</strong> 動了多少（<code>qty</code>）、為什麼（<code>reason</code>）、哪張單據（<code>ref_no</code>）、誰動的（<code>created_by</code>）。後面查問題全靠這四欄。</li>
+<li><strong>盤點不直接改數字。</strong> 實點 7、系統 12，就記一筆 −5 的「盤點調整」。差異本身就是要追的線索，覆蓋掉就沒了。</li>
+<li><strong><code>products.stock</code> 保留，但只當快取。</strong> 商品列表、下單檢查要讀目前庫存，每次都加總整張流水帳不划算；所以保留這個欄位，但規定它只能和流水帳在同一個交易裡一起改。</li>
+</ol>
+<p><code>reason</code> 用 <code>CHECK</code> 限定成幾個固定值，避免同一件事被寫成「取消」、「退回」、「取消退貨」三種說法，之後統計時對不起來。</p>
+<h2>所有入口都走同一個程序</h2>
+<p>規則 5 要靠程式保證，最直接的做法是把「記一筆、改快取」包成一個預存程序，所有改庫存的地方都只能呼叫它：</p>
+<div class="hl"><pre><span></span><code><span class="k">DELIMITER</span><span class="w"> </span><span class="o">//</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">PROCEDURE</span><span class="w"> </span><span class="n">move_stock</span><span class="p">(</span>
+<span class="w">  </span><span class="k">IN</span><span class="w"> </span><span class="n">p_product</span><span class="w"> </span><span class="nb">INT</span><span class="p">,</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="n">p_qty</span><span class="w"> </span><span class="nb">INT</span><span class="p">,</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="n">p_reason</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">10</span><span class="p">),</span>
+<span class="w">  </span><span class="k">IN</span><span class="w"> </span><span class="n">p_ref</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">30</span><span class="p">),</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="n">p_by</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">30</span><span class="p">),</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="n">p_note</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">200</span><span class="p">))</span>
+<span class="k">BEGIN</span>
+<span class="w">  </span><span class="k">DECLARE</span><span class="w"> </span><span class="n">EXIT</span><span class="w"> </span><span class="k">HANDLER</span><span class="w"> </span><span class="k">FOR</span><span class="w"> </span><span class="k">SQLEXCEPTION</span>
+<span class="w">  </span><span class="k">BEGIN</span>
+<span class="w">    </span><span class="k">ROLLBACK</span><span class="p">;</span><span class="w">     </span><span class="c1">-- 任何一步失敗，兩邊都不寫</span>
+<span class="w">    </span><span class="n">RESIGNAL</span><span class="p">;</span><span class="w">     </span><span class="c1">-- 把原本的錯誤丟回給呼叫端</span>
+<span class="w">  </span><span class="k">END</span><span class="p">;</span>
+
+<span class="w">  </span><span class="k">START</span><span class="w"> </span><span class="k">TRANSACTION</span><span class="p">;</span>
+<span class="w">  </span><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">stock_movements</span><span class="w"> </span><span class="p">(</span><span class="n">product_id</span><span class="p">,</span><span class="w"> </span><span class="n">qty</span><span class="p">,</span><span class="w"> </span><span class="n">reason</span><span class="p">,</span><span class="w"> </span><span class="n">ref_no</span><span class="p">,</span><span class="w"> </span><span class="n">created_by</span><span class="p">,</span><span class="w"> </span><span class="n">note</span><span class="p">)</span>
+<span class="w">  </span><span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="n">p_product</span><span class="p">,</span><span class="w"> </span><span class="n">p_qty</span><span class="p">,</span><span class="w"> </span><span class="n">p_reason</span><span class="p">,</span><span class="w"> </span><span class="n">p_ref</span><span class="p">,</span><span class="w"> </span><span class="n">p_by</span><span class="p">,</span><span class="w"> </span><span class="n">p_note</span><span class="p">);</span>
+<span class="w">  </span><span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">p_qty</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_product</span><span class="p">;</span>
+<span class="w">  </span><span class="k">COMMIT</span><span class="p">;</span>
+<span class="k">END</span><span class="w"> </span><span class="o">//</span>
+<span class="k">DELIMITER</span><span class="w"> </span><span class="p">;</span>
+</code></pre></div>
+
+<p>不一定要用預存程序。如果團隊習慣把邏輯放在應用程式，就寫一個共用的 <code>MoveStock()</code> 函式，在同一個交易裡做這兩句，效果一樣；重點是「只有一個入口」，不是用哪種語言寫。</p>
+<p>用預存程序時，有兩個行為要先知道，我都實際測過：</p>
+<ul>
+<li><strong>失敗時真的兩邊都不寫。</strong> 我在測試庫的商品表加上 <code>CHECK (stock &gt;= 0)</code>，讓扣庫存那一句失敗，結果流水帳那一筆也一起被退回，筆數和庫存都維持原狀。</li>
+<li><strong>它會提交外層的交易。</strong> MariaDB 在交易進行中執行 <code>START TRANSACTION</code>，會先把前面的交易自動提交。我在外層先開交易、新增一筆資料、呼叫 <code>move_stock</code>、再 <code>ROLLBACK</code>，那筆資料還是留下來了。所以如果呼叫端本身已經在交易裡（例如「建立訂單＋扣庫存」要一起成功），就不要在程序裡開交易，改由呼叫端控制，或改用應用程式裡的共用函式。</li>
+</ul>
+<h2>同一週重演一次：庫存卡一眼看出問題</h2>
+<p>先假設流水帳已經上線，但還沒加任何防重複的限制。把同一週的異動改成呼叫 <code>move_stock</code> 重演（<code>SET TIMESTAMP</code> 只是為了讓示範資料的時間固定）：</p>
+<div class="hl"><pre><span></span><code><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">sku</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">)</span><span class="w"> </span><span class="k">VALUES</span><span class="w"> </span><span class="p">(</span><span class="mi">101</span><span class="p">,</span><span class="w"> </span><span class="s1">'BLT-M8-100'</span><span class="p">,</span><span class="w"> </span><span class="s1">'不鏽鋼六角螺絲 M8（100 入）'</span><span class="p">);</span>
+
+<span class="k">SET</span><span class="w"> </span><span class="k">TIMESTAMP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UNIX_TIMESTAMP</span><span class="p">(</span><span class="s1">'2026-11-28 17:40:00'</span><span class="p">);</span>
+<span class="k">CALL</span><span class="w"> </span><span class="n">move_stock</span><span class="p">(</span><span class="mi">101</span><span class="p">,</span><span class="w">  </span><span class="mi">10</span><span class="p">,</span><span class="w"> </span><span class="s1">'期初'</span><span class="p">,</span><span class="w">     </span><span class="s1">'INIT-1128'</span><span class="p">,</span><span class="w">   </span><span class="s1">'wh.chen'</span><span class="p">,</span><span class="w">  </span><span class="s1">'導入流水帳前盤點'</span><span class="p">);</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">TIMESTAMP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UNIX_TIMESTAMP</span><span class="p">(</span><span class="s1">'2026-12-01 09:05:00'</span><span class="p">);</span>
+<span class="k">CALL</span><span class="w"> </span><span class="n">move_stock</span><span class="p">(</span><span class="mi">101</span><span class="p">,</span><span class="w">  </span><span class="mi">20</span><span class="p">,</span><span class="w"> </span><span class="s1">'進貨'</span><span class="p">,</span><span class="w">     </span><span class="s1">'PO-2026-118'</span><span class="p">,</span><span class="w"> </span><span class="s1">'wh.chen'</span><span class="p">,</span><span class="w">  </span><span class="k">NULL</span><span class="p">);</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">TIMESTAMP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UNIX_TIMESTAMP</span><span class="p">(</span><span class="s1">'2026-12-01 11:32:00'</span><span class="p">);</span>
+<span class="k">CALL</span><span class="w"> </span><span class="n">move_stock</span><span class="p">(</span><span class="mi">101</span><span class="p">,</span><span class="w">  </span><span class="o">-</span><span class="mi">8</span><span class="p">,</span><span class="w"> </span><span class="s1">'訂單出庫'</span><span class="p">,</span><span class="w"> </span><span class="s1">'SO-1041'</span><span class="p">,</span><span class="w">     </span><span class="s1">'web'</span><span class="p">,</span><span class="w">      </span><span class="k">NULL</span><span class="p">);</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">TIMESTAMP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UNIX_TIMESTAMP</span><span class="p">(</span><span class="s1">'2026-12-02 10:15:00'</span><span class="p">);</span>
+<span class="k">CALL</span><span class="w"> </span><span class="n">move_stock</span><span class="p">(</span><span class="mi">101</span><span class="p">,</span><span class="w">  </span><span class="o">-</span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="s1">'訂單出庫'</span><span class="p">,</span><span class="w"> </span><span class="s1">'SO-1042'</span><span class="p">,</span><span class="w">     </span><span class="s1">'web'</span><span class="p">,</span><span class="w">      </span><span class="k">NULL</span><span class="p">);</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">TIMESTAMP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UNIX_TIMESTAMP</span><span class="p">(</span><span class="s1">'2026-12-02 16:48:00'</span><span class="p">);</span>
+<span class="k">CALL</span><span class="w"> </span><span class="n">move_stock</span><span class="p">(</span><span class="mi">101</span><span class="p">,</span><span class="w">   </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="s1">'取消退回'</span><span class="p">,</span><span class="w"> </span><span class="s1">'SO-1042'</span><span class="p">,</span><span class="w">     </span><span class="s1">'cs.lin'</span><span class="p">,</span><span class="w">   </span><span class="s1">'客人來電取消'</span><span class="p">);</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">TIMESTAMP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UNIX_TIMESTAMP</span><span class="p">(</span><span class="s1">'2026-12-03 02:00:00'</span><span class="p">);</span>
+<span class="k">CALL</span><span class="w"> </span><span class="n">move_stock</span><span class="p">(</span><span class="mi">101</span><span class="p">,</span><span class="w">   </span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="s1">'取消退回'</span><span class="p">,</span><span class="w"> </span><span class="s1">'SO-1042'</span><span class="p">,</span><span class="w">     </span><span class="s1">'batch.cancel_unpaid'</span><span class="p">,</span><span class="w"> </span><span class="s1">'未付款逾時'</span><span class="p">);</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">TIMESTAMP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UNIX_TIMESTAMP</span><span class="p">(</span><span class="s1">'2026-12-03 14:20:00'</span><span class="p">);</span>
+<span class="k">CALL</span><span class="w"> </span><span class="n">move_stock</span><span class="p">(</span><span class="mi">101</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mi">15</span><span class="p">,</span><span class="w"> </span><span class="s1">'訂單出庫'</span><span class="p">,</span><span class="w"> </span><span class="s1">'SO-1043'</span><span class="p">,</span><span class="w">     </span><span class="s1">'web'</span><span class="p">,</span><span class="w">      </span><span class="k">NULL</span><span class="p">);</span>
+<span class="k">SET</span><span class="w"> </span><span class="k">TIMESTAMP</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">DEFAULT</span><span class="p">;</span>
+</code></pre></div>
+
+<p>庫存一樣是 12，錯誤本身沒有被擋下來。差別在於，現在可以把這個商品的每一筆異動列出來，用視窗函數算出每一步之後的結存，也就是倉管熟悉的「庫存卡」：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">DATE_FORMAT</span><span class="p">(</span><span class="n">created_at</span><span class="p">,</span><span class="w"> </span><span class="s1">'%m/%d %H:%i'</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">時間</span><span class="p">,</span>
+<span class="w">       </span><span class="n">reason</span><span class="w">                                 </span><span class="k">AS</span><span class="w"> </span><span class="err">原因</span><span class="p">,</span>
+<span class="w">       </span><span class="n">ref_no</span><span class="w">                                 </span><span class="k">AS</span><span class="w"> </span><span class="err">單號</span><span class="p">,</span>
+<span class="w">       </span><span class="n">qty</span><span class="w">                                    </span><span class="k">AS</span><span class="w"> </span><span class="err">異動</span><span class="p">,</span>
+<span class="w">       </span><span class="k">SUM</span><span class="p">(</span><span class="n">qty</span><span class="p">)</span><span class="w"> </span><span class="n">OVER</span><span class="w"> </span><span class="p">(</span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">id</span><span class="p">)</span><span class="w">            </span><span class="k">AS</span><span class="w"> </span><span class="err">結存</span><span class="p">,</span>
+<span class="w">       </span><span class="n">created_by</span><span class="w">                             </span><span class="k">AS</span><span class="w"> </span><span class="err">操作者</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">stock_movements</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">product_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">101</span>
+<span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">id</span><span class="p">;</span>
+</code></pre></div>
+
+<figure><img src="fig-2.png" alt="實際執行結果：同樣是 12 盒，只存結果的表只留下最後一次修改；流水帳的庫存卡可以直接看到 SO-1042 被退回兩次" loading="lazy"><figcaption>實際執行結果：同樣是 12 盒，只存結果的表只留下最後一次修改；流水帳的庫存卡可以直接看到 SO-1042 被退回兩次</figcaption></figure>
+<p>（上圖是把 <code>mariadb -t</code> 的表格輸出去掉框線後重排的，數字與實際輸出相同。）</p>
+<p>SO-1042 出庫 5 盒，卻退回了兩次、一次是客服、一次是凌晨的批次。原因、時間、經手的程式全部都在，不用再去翻 log。</p>
+<p>不想一個商品一個商品看，也可以直接找「同一張單、同一個原因出現兩次以上」的紀錄：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">sku</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">ref_no</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">單號</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">reason</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">原因</span><span class="p">,</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">次數</span><span class="p">,</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">qty</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">合計</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">stock_movements</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">product_id</span>
+<span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">sku</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">ref_no</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">reason</span>
+<span class="k">HAVING</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>+------------+---------+--------------+--------+--------+
+| sku        | 單號    | 原因         | 次數   | 合計   |
++------------+---------+--------------+--------+--------+
+| BLT-M8-100 | SO-1042 | 取消退回     |      2 |     10 |
++------------+---------+--------------+--------+--------+
+</code></pre></div>
+
+<p>找到之後怎麼修？照規則 1，不刪那一筆，而是補一筆「更正」沖回去，備註寫清楚沖的是哪一筆：</p>
+<div class="hl"><pre><span></span><code><span class="k">CALL</span><span class="w"> </span><span class="n">move_stock</span><span class="p">(</span><span class="mi">101</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mi">5</span><span class="p">,</span><span class="w"> </span><span class="s1">'更正'</span><span class="p">,</span><span class="w"> </span><span class="s1">'FIX-1204-01'</span><span class="p">,</span><span class="w"> </span><span class="s1">'wh.chen'</span><span class="p">,</span><span class="w"> </span><span class="s1">'沖銷 SO-1042 重複的取消退回（12/03 02:00 那筆）'</span><span class="p">);</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">sku</span><span class="p">,</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">products</span><span class="p">;</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>+-----+------------+-------+
+| id  | sku        | stock |
++-----+------------+-------+
+| 101 | BLT-M8-100 |     7 |
++-----+------------+-------+
+</code></pre></div>
+
+<p>系統和架上都是 7 盒，而且半年後有人問「為什麼這裡有一筆 −5 的更正」，答案就寫在同一張表裡。</p>
+<h2>用唯一鍵擋住第二次退回</h2>
+<p>看得到之後，下一步是讓同樣的錯誤寫不進來。同一個商品、同一張單、同一個原因，正常情況只會出現一次，這正好可以交給資料庫的唯一鍵：</p>
+<div class="hl"><pre><span></span><code><span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">stock_movements</span>
+<span class="w">  </span><span class="k">ADD</span><span class="w"> </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">uk_move_ref</span><span class="w"> </span><span class="k">UNIQUE</span><span class="w"> </span><span class="p">(</span><span class="n">product_id</span><span class="p">,</span><span class="w"> </span><span class="n">reason</span><span class="p">,</span><span class="w"> </span><span class="n">ref_no</span><span class="p">);</span>
+</code></pre></div>
+
+<p>在一個全新的資料庫建好表、加上這個唯一鍵，再把同一週重演一次。凌晨批次那一筆被資料庫拒絕：</p>
+<div class="hl"><pre><span></span><code>ERROR 1062 (23000) at line 14: Duplicate entry '101-取消退回-SO-1042' for key 'uk_move_ref'
+</code></pre></div>
+
+<p>因為 <code>move_stock</code> 失敗時會整個退回，商品表的快取也沒有被加 5。重演結束後庫存卡只有六筆，結存是 7，和架上一致。</p>
+<p>這裡有兩件事要講清楚：</p>
+<ul>
+<li><strong>唯一鍵是最後一道防線，不是根本解法。</strong> 真正的問題是兩個地方都能取消同一張訂單，而且取消前沒有確認訂單狀態。訂單那邊也要修：取消時用「只有狀態還是未付款才改成已取消」的條件更新，改到 0 列就代表別人已經取消過了，不要再退庫存。這是另一個主題，之後再寫。</li>
+<li><strong><code>ref_no</code> 要放對層級。</strong> 如果你的系統允許同一張訂單分好幾次部分取消，<code>ref_no</code> 就要用取消單號，而不是訂單編號，否則第二次合法的部分取消也會被擋下來。</li>
+</ul>
+<h2>每晚對帳：抓出繞過流水帳的舊程式</h2>
+<p>設計得再好，實際導入時一定會有漏網之魚：某個沒人記得的舊頁面、某支直接下 SQL 的匯入腳本，還是會跳過 <code>move_stock</code> 直接改 <code>products.stock</code>。示範資料裡，我另外加了兩個商品，然後模擬一個沒改到的舊「商品編輯」頁面：</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- 舊的「商品編輯」頁面還沒改，存檔時直接把表單上的庫存寫回去</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">stock</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">50</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">102</span><span class="p">;</span>
+</code></pre></div>
+
+<p>這種事不會報錯，只能靠對帳抓。每晚排一支查詢，比對快取和流水帳合計，有差異就通知：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">sku</span><span class="p">,</span>
+<span class="w">       </span><span class="n">p</span><span class="p">.</span><span class="n">stock</span><span class="w">                         </span><span class="k">AS</span><span class="w"> </span><span class="err">快取庫存</span><span class="p">,</span>
+<span class="w">       </span><span class="k">COALESCE</span><span class="p">(</span><span class="k">SUM</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">qty</span><span class="p">),</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w">         </span><span class="k">AS</span><span class="w"> </span><span class="err">流水帳合計</span><span class="p">,</span>
+<span class="w">       </span><span class="n">p</span><span class="p">.</span><span class="n">stock</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="k">COALESCE</span><span class="p">(</span><span class="k">SUM</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">qty</span><span class="p">),</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">差異</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="n">p</span>
+<span class="w">  </span><span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">stock_movements</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">product_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span>
+<span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">sku</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">stock</span>
+<span class="k">HAVING</span><span class="w"> </span><span class="err">差異</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+</code></pre></div>
+
+<figure><img src="fig-3.png" alt="實際執行結果：舊頁面繞過流水帳之前，對帳查詢沒有任何一列；之後馬上抓到平華司差了 18 盒" loading="lazy"><figcaption>實際執行結果：舊頁面繞過流水帳之前，對帳查詢沒有任何一列；之後馬上抓到平華司差了 18 盒</figcaption></figure>
+<p>差異 18 只告訴你「有人繞過了」，不會告訴你是誰；但它會在當天晚上就出現，而不是等到下個月盤點。這時回頭查當天有誰用過商品編輯頁，範圍就小很多。</p>
+<p>另一支值得每晚跑的，是業務規則的檢查，例如「同一張訂單退回的數量比出庫還多」：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">sku</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">ref_no</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">訂單</span><span class="p">,</span>
+<span class="w">       </span><span class="k">SUM</span><span class="p">(</span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">reason</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'訂單出庫'</span><span class="w"> </span><span class="k">THEN</span><span class="w"> </span><span class="o">-</span><span class="n">m</span><span class="p">.</span><span class="n">qty</span><span class="w"> </span><span class="k">ELSE</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">END</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">出庫</span><span class="p">,</span>
+<span class="w">       </span><span class="k">SUM</span><span class="p">(</span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">reason</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'取消退回'</span><span class="w"> </span><span class="k">THEN</span><span class="w">  </span><span class="n">m</span><span class="p">.</span><span class="n">qty</span><span class="w"> </span><span class="k">ELSE</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">END</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">退回</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">stock_movements</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">product_id</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">reason</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span><span class="s1">'訂單出庫'</span><span class="p">,</span><span class="w"> </span><span class="s1">'取消退回'</span><span class="p">)</span>
+<span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">sku</span><span class="p">,</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">ref_no</span>
+<span class="k">HAVING</span><span class="w"> </span><span class="err">退回</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="err">出庫</span><span class="p">;</span>
+</code></pre></div>
+
+<p>拿前面還沒加唯一鍵、還沒更正的那份資料執行，它會抓到同一筆：</p>
+<div class="hl"><pre><span></span><code>+------------+---------+--------+--------+
+| sku        | 訂單    | 出庫   | 退回   |
++------------+---------+--------+--------+
+| BLT-M8-100 | SO-1042 |      5 |     10 |
++------------+---------+--------+--------+
+</code></pre></div>
+
+<p>唯一鍵擋得住「同一個單號寫兩次」，擋不住「用兩個不同的取消單號退了兩次」；這支查詢兩種都抓得到。</p>
+<p>如果想從根本上讓繞過的程式寫不進去，可以用資料庫權限：應用程式的帳號不給 <code>stock</code> 欄位的更新權限，也不給流水帳的新增與刪除權限，只給執行 <code>move_stock</code> 的權限。</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">USER</span><span class="w"> </span><span class="k">IF</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="s1">'shop_app'</span><span class="o">@</span><span class="s1">'localhost'</span><span class="w"> </span><span class="n">IDENTIFIED</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="s1">'demo'</span><span class="p">;</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">SELECT</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">shop</span><span class="p">.</span><span class="o">*</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="s1">'shop_app'</span><span class="o">@</span><span class="s1">'localhost'</span><span class="p">;</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">INSERT</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">sku</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">),</span><span class="w"> </span><span class="k">UPDATE</span><span class="w"> </span><span class="p">(</span><span class="n">sku</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">)</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">shop</span><span class="p">.</span><span class="n">products</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="s1">'shop_app'</span><span class="o">@</span><span class="s1">'localhost'</span><span class="p">;</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">EXECUTE</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">PROCEDURE</span><span class="w"> </span><span class="n">shop</span><span class="p">.</span><span class="n">move_stock</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="s1">'shop_app'</span><span class="o">@</span><span class="s1">'localhost'</span><span class="p">;</span>
+</code></pre></div>
+
+<p>用這個帳號執行的結果：</p>
+<div class="hl"><pre><span></span><code>UPDATE products SET stock = 50 WHERE id = 103
+ERROR 1143 (42000) at line 1: UPDATE command denied to user 'shop_app'@'localhost' for column 'stock' in table 'products'
+
+DELETE FROM stock_movements WHERE id = 1
+ERROR 1142 (42000) at line 1: DELETE command denied to user 'shop_app'@'localhost' for table `shop`.`stock_movements`
+</code></pre></div>
+
+<p>（輸出拿掉了用戶端印出的分隔線。）同一個帳號改商品名稱、新增商品、呼叫 <code>move_stock</code> 都正常，新增商品時如果想順便帶入庫存數字，也一樣會被拒絕。預存程序預設以建立者的權限執行，所以程序內部仍然可以改 <code>stock</code>。不過這一步要等所有入口都改完再上，不然舊功能會直接壞掉。</p>
+<h2>既有系統怎麼換過去</h2>
+<p>如果系統已經在跑，不用一次全改。第一步是找出所有改庫存的地方，從程式碼搜尋開始，例如：</p>
+<div class="hl"><pre><span></span><code>$ grep -rnEi "stock\s*(=|\+=|-=)|(increment|decrement)\(\s*'stock'" --include=*.php --include=*.cs --include=*.sql .
+./sql/import_purchase.sql:1:UPDATE p SET p.stock = p.stock + i.qty FROM products p JOIN purchase_import i ON i.product_id = p.id;
+./admin/product_edit.php:2:$sql = "UPDATE products SET name = ?, price = ?, stock = ? WHERE id = ?";
+./admin/order_cancel.php:2:$product-&gt;stock += $line-&gt;qty;
+./app/Http/Controllers/CheckoutController.php:3:DB::update('UPDATE products SET stock = stock - ? WHERE id = ?', [$qty, $id]);
+./app/Console/CancelUnpaidOrders.php:2:DB::table('products')-&gt;where('id', $line-&gt;product_id)-&gt;increment('stock', $line-&gt;qty);
+</code></pre></div>
+
+<p>（這是對一個示範用的專案資料夾實際執行的結果，裡面的檔案只用來被搜尋，沒有執行。）搜尋一定會漏，例如欄位名稱是動態組出來的、用 ORM 整批寫入表單欄位的、資料庫觸發程序、有人定期手動跑的 SQL，所以後面的對帳不能省。整體順序大概是這樣：</p>
+<ol>
+<li><strong>列出所有改庫存的入口。</strong> 搜尋結果加上問人：誰會手動改庫存、有沒有定期匯入。</li>
+<li><strong>盤點一次，寫成「期初」。</strong> 每個商品一筆，數量是實點數。從這一刻起，流水帳加總就應該等於架上數量。</li>
+<li><strong>把找到的入口一個一個改成呼叫 <code>move_stock</code>。</strong> 先改量最大的（結帳、取消、進貨），後台直接改數字的功能改成「盤點調整」：輸入實點數，程式算出差額再記一筆。</li>
+<li><strong>每晚對帳，跑一段時間。</strong> 對帳一直是 0 差異，才代表入口真的都改完了；有差異就回頭找漏掉的地方。</li>
+<li><strong>最後收權限。</strong> 確認沒有漏網之魚，再把應用程式帳號的 <code>stock</code> 更新權限拿掉。</li>
+</ol>
+<p>流水帳會一直長，但目前庫存讀的是快取欄位，查單一商品的歷史有 <code>(product_id, id)</code> 索引，一般規模的店不太需要擔心。資料量真的大到影響查詢時，再考慮每月結一次快照，那是另一個題目。</p>
+<h2>結論</h2>
+<p>庫存對不上不一定是程式寫錯，更常見的是「錯了之後查不出來」。只存結果的設計，等於每次異動都把證據擦掉。</p>
+<p>改成流水帳之後，事情變成三層：</p>
+<ul>
+<li><strong>看得到：</strong> 每一筆異動都有原因、單號、經手人，庫存卡一拉就知道差在哪裡。</li>
+<li><strong>擋得住：</strong> 所有入口走同一個程序，唯一鍵擋重複寫入，權限擋繞過的程式。</li>
+<li><strong>對得上：</strong> 每晚比對快取與流水帳、檢查業務規則，問題當天就浮出來，不用等盤點。</li>
+</ul>
+<p>我放在 GitHub 上的公開作品 PESOrderSystem（水電材料批發訂單管理）也有庫存流水帳的設計；本文的示範是另外寫的簡化版本，方便單獨說明。</p>
+<p>如果你的系統庫存也常對不上、又查不出是哪裡改的，問達工作室可以先幫你把所有改庫存的地方找出來，再一起決定流水帳要怎麼補上去。</p>
+<blockquote>
+<p>本文的 SQL（舊設計重演、流水帳資料表、<code>move_stock</code> 預存程序、庫存卡、重複檢查、更正、唯一鍵、兩支對帳查詢、權限設定）都在 Ubuntu 24.04、MariaDB 10.11.14 用示範資料實際執行過，輸出與文中相同；表格輸出有的改成圖片重排，數字未更動。「失敗時兩邊都不寫」與「會提交外層交易」兩個行為也在同一環境實測過。<code>grep</code> 是對示範資料夾實際執行的，被搜尋的檔案沒有執行。MySQL 8 與 SQL Server 沒有實測：MySQL 8.0.16 以後才會檢查 <code>CHECK</code> 限制，SQL Server 的預存程序、錯誤處理與欄位權限寫法也不同，使用前請在自己的環境確認。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
