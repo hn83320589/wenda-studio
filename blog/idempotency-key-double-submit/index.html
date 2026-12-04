@@ -2,6 +2,12 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>按一次結帳卻成立兩張訂單：前端擋連點不夠，要讓資料庫說「不」｜問達工作室</title>
 <meta name="description" content="按鈕已經擋了連點，後端也先查過有沒有重複，訂單還是成立兩次。這篇用一個示範情境，說明「先查再寫」為什麼擋不住同時到的請求，以及怎麼用冪等鍵加 UNIQUE 索引讓同一筆請求只成立一次。">

@@ -2,6 +2,12 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI 寫的匯入程式每天都說「完成」，資料卻少了幾筆：先找出被吞掉的例外｜問達工作室</title>
 <meta name="description" content="一支請 AI 寫的訂單匯入程式，每晚都印出「匯入完成」、排程也顯示成功，但月底對帳發現訂單少了。原因是程式裡的 try/catch 把錯誤接住後什麼都沒做。這篇用一個示範情境，說明怎麼用三個數字確認資料有沒有少、怎麼用一支小程式把可疑的 catch 找出來，以及怎麼改成「只接住能處理的錯誤，其餘讓它失敗」。程式都實際執行過。">

@@ -2,6 +2,12 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>排程設成「每月第一個星期一」，結果連三天都寄出月結表：crontab 的三個坑，上線前先把執行時間印出來｜問達工作室</title>
 <meta name="description" content="一份看起來沒寫錯的 crontab，同時出了三個問題：月結表每天寄、11 月的月底備份沒做、每日匯出檔一個都沒有。原因分別是日期與星期兩欄是「或」、31 號不是每個月都有、指令裡的 % 被 cron 換成換行。這篇用一個示範情境，說明怎麼用一支小程式先印出「接下來會在什麼時候跑」，怎麼改，以及怎麼用 faketime 在測試機上模擬關鍵日期驗證。程式與 cron 都實際執行過。">

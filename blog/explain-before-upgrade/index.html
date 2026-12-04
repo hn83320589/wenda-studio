@@ -2,6 +2,12 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>查詢越來越慢，主機商建議升級方案：先花十分鐘看執行計畫，再決定要不要加硬體｜問達工作室</title>
 <meta name="description" content="系統用了幾年開始變慢，第一個念頭常常是升級主機。這篇用一個示範情境，說明怎麼用 slow query log 找出慢的 SQL、用 EXPLAIN 看出它是不是每次都讀整張表，以及三種常見原因：沒有可用的索引、欄位被函式包住、型別不合。附上在 MariaDB 實際執行過的 SQL 與前後對照。">

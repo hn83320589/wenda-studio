@@ -2,6 +2,12 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>搬到雲端主機後，早上八點前的訂單從報表消失：時間欄位的三個坑｜問達工作室</title>
 <meta name="description" content="程式一行都沒改，只是換了一台主機，報表就少了早上的訂單、列表時間也差了 8 小時。這篇用一個示範情境，拆解主機時區、「今天」的範圍、API 時間格式三個坑，附上實際執行過的 C#、JavaScript 與 MySQL 範例，以及已經混在一起的舊資料怎麼修。">

@@ -2,6 +2,12 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>系統說還有 12 盒，倉庫只數到 7 盒：庫存別直接改數字，改成每次異動記一筆流水帳｜問達工作室</title>
 <meta name="description" content="庫存欄位只存結果，數字一旦對不上，就沒有任何線索能查是哪一步改錯。這篇用一個示範情境，說明庫存流水帳怎麼設計：每次異動記一筆原因、單號與經手人，所有入口走同一個程序，用唯一鍵擋重複，每晚對帳抓出繞過流水帳的舊程式。文中 SQL 都在 MariaDB 實際執行過。">

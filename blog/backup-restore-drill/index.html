@@ -2,6 +2,12 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>備份每天都顯示成功，要還原時才發現只有一張表：讓程式每天替你還原一次｜問達工作室</title>
 <meta name="description" content="備份腳本每天寫「備份成功」，真的要還原時才發現檔案裡只有第一張表。這篇用一個 MySQL／MariaDB 的示範情境，說明 mysqldump 的三個常見坑：管線吃掉錯誤、一個壞掉的 view 讓備份停在一半、預存程序預設不備份，並附一支每天實際還原一次、和正式庫比對的 C# 小程式。">
