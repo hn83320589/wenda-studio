@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>密碼刪掉了、也加進 .gitignore，git 歷史裡還是查得到：密碼與金鑰搬出程式的最小做法｜問達工作室</title>
+<meta name="description" content="把密碼從設定檔刪掉、再把檔案加進 .gitignore，常常以為就處理完了。這篇用一個 .NET 示範專案說明這樣做的兩個漏洞，以及最小的修法：先換密碼，設定檔只放非機密的值，本機用 user-secrets、正式機用權限 600 的環境變數檔，程式啟動時檢查設定來源，commit 前再擋一次。文中程式與指令都在沙盒實際執行過。">
+<meta property="og:title" content="密碼刪掉了、也加進 .gitignore，git 歷史裡還是查得到：密碼與金鑰搬出程式的最小做法｜問達工作室">
+<meta property="og:description" content="把密碼從設定檔刪掉、再把檔案加進 .gitignore，常常以為就處理完了。這篇用一個 .NET 示範專案說明這樣做的兩個漏洞，以及最小的修法：先換密碼，設定檔只放非機密的值，本機用 user-secrets、正式機用權限 600 的環境變數檔，程式啟動時檢查設定來源，commit 前再擋一次。文中程式與指令都在沙盒實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/secrets-out-of-git/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>密碼刪掉了、也加進 .gitignore，git 歷史裡還是查得到：密碼與金鑰搬出程式的最小做法</h1>
+<div class="meta"><span>2026-12-06</span><span>部署與環境</span></div>
+<p>11 月 20 日，有人發現訂單通知程式的 <code>appsettings.json</code> 裡寫著資料庫和寄信的密碼，而且整個檔案都在 git 裡。負責的工程師當天就處理了：把兩個密碼刪掉，把 <code>appsettings.json</code> 加進 <code>.gitignore</code>，commit 訊息寫「移除密碼，appsettings.json 不進版控」。</p>
+<p>兩週後要把 repo 開給新的外包，交接前再檢查一次，發現兩件事：</p>
+<ol>
+<li>工程師為了在自己電腦上跑，又把密碼填回 <code>appsettings.json</code>。<code>git status</code> 顯示這個檔案「已修改」，下一次 <code>git commit -a</code> 就會把密碼再送進去一次。</li>
+<li>舊的兩個 commit 裡，密碼還在。任何拿到 repo 的人，一個指令就查得到。</li>
+</ol>
+<p>「移除密碼」那個 commit 沒有做錯什麼，只是它只處理了「現在這一版」，沒有處理「以前每一版」和「以後每一版」。</p>
+<p>以下的專案名稱、主機、帳號、密碼與時間都是虛構的示範情境。文中的 C# 程式、git 指令與檢查腳本，都在 Ubuntu 24.04、.NET SDK 8.0.134、git 2.43.0 實際執行過，輸出與文中相同；沒有執行的部分會另外標明。</p>
+<h2>為什麼 .gitignore 沒有擋住</h2>
+<p><code>.gitignore</code> 只對「還沒被追蹤」的檔案有效。<code>appsettings.json</code> 從第一個 commit 就在 git 裡，之後再寫進 <code>.gitignore</code>，git 仍然會繼續追蹤它的每一次修改。</p>
+<p>用 <code>git check-ignore</code> 就看得出來：一般模式不回應任何東西，因為已追蹤的檔案根本不套用忽略規則；加上 <code>--no-index</code> 才會告訴你「規則是有對到的」。再用 <code>git grep</code> 搜尋每一個 commit，舊密碼就出現了：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：檔案明明寫在 .gitignore 裡，git 仍然追蹤它；前兩個 commit 的密碼也還在歷史裡" loading="lazy"><figcaption>實際執行結果：檔案明明寫在 .gitignore 裡，git 仍然追蹤它；前兩個 commit 的密碼也還在歷史裡</figcaption></figure>
+<p>（<code>git grep</code> 的輸出原本是完整的 40 碼雜湊值，圖中截成 7 碼方便閱讀。）</p>
+<p>最新的 <code>eade999</code> 確實是空的，但 <code>c7f1a02</code> 和 <code>24a1f7c</code> 都還留著。也可以用 <code>git log --all --oneline -S 'Mail@pass88'</code> 找出這個字串是在哪個 commit 加入、哪個 commit 移除的，這個示範專案會列出 <code>24a1f7c</code>（加入）和 <code>eade999</code>（移除）兩筆。</p>
+<h2>第一件事：換密碼，不是改寫歷史</h2>
+<p>看到歷史裡有密碼，很多人的第一反應是「把歷史洗掉」。但更重要的問題是：<strong>在這段時間裡，誰拿過這個 repo？</strong> 每一個 clone 過的人、每一台 CI 主機、每一份備份或 zip，都有完整的歷史。洗掉自己這一份，洗不掉別人手上的。</p>
+<p>所以順序是：</p>
+<ol>
+<li><strong>先換密碼。</strong> 資料庫帳號、寄信帳號，在各自的後台改成新密碼。舊密碼一換，歷史裡那一份就沒有用了。</li>
+<li><strong>把新密碼放到 git 以外的地方</strong>（下一節），正式機改好、確認程式能跑。</li>
+<li><strong>最後才考慮要不要改寫歷史</strong>（後面會談）。</li>
+</ol>
+<p>第 1 步要先跟正式機的設定一起安排：資料庫密碼一換，正式機上還用舊密碼的程式就會連不上。常見的做法是挑一個離峰時間，換密碼、改正式機設定、重啟服務一起做完。</p>
+<h2>設定分三個地方放</h2>
+<p>這次的根本問題是，「主機名稱、每批幾筆」這類一般設定，和「資料庫密碼」放在同一個檔案裡。前者應該進版控，後者不應該。所以拆開：</p>
+<figure><img src="fig-2.svg" alt="一般設定進版控；機密設定在開發者電腦用 user-secrets、在正式機用環境變數；程式啟動時檢查來源，不對就不啟動" loading="lazy"><figcaption>一般設定進版控；機密設定在開發者電腦用 user-secrets、在正式機用環境變數；程式啟動時檢查來源，不對就不啟動</figcaption></figure>
+<p>改完之後，<code>appsettings.json</code> 只剩下這些：</p>
+<div class="hl"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"Smtp"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"Host"</span><span class="p">:</span><span class="w"> </span><span class="s2">"smtp.example.com"</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"Port"</span><span class="p">:</span><span class="w"> </span><span class="mi">587</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">"User"</span><span class="p">:</span><span class="w"> </span><span class="s2">"notify@example.com"</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"Notify"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"BatchSize"</span><span class="p">:</span><span class="w"> </span><span class="mi">100</span><span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>appsettings.json</code> 從 <code>.gitignore</code> 拿掉，回到版控；<code>.gitignore</code> 改成排除真正放機密的檔案：</p>
+<div class="hl"><pre><span></span><code># 本機與正式機的機密設定，不進版控
+.env
+*.env
+appsettings.*.local.json
+bin/
+obj/
+</code></pre></div>
+
+<p><strong>開發者電腦：user-secrets。</strong> .NET 內建的 user-secrets 把值存在專案資料夾以外，Linux 上是使用者目錄的 <code>.microsoft/usersecrets/</code> 底下、以專案 <code>UserSecretsId</code> 命名的資料夾裡的 <code>secrets.json</code>。專案檔加上 <code>&lt;UserSecretsId&gt;</code> 後，在專案資料夾執行：</p>
+<div class="hl"><pre><span></span><code>$ dotnet user-secrets set "ConnectionStrings:Main" "Server=localhost;Database=shop_dev;User Id=dev;Password=LocalOnly#1;"
+Successfully saved ConnectionStrings:Main = Server=localhost;Database=shop_dev;User Id=dev;Password=LocalOnly#1; to the secret store.
+$ dotnet user-secrets set "Smtp:Password" "dev-smtp-pass"
+Successfully saved Smtp:Password = dev-smtp-pass to the secret store.
+$ ls -l ~/.microsoft/usersecrets/order-notify-demo/
+-rw------- 1 root root  141 Dec  6 09:05 secrets.json
+</code></pre></div>
+
+<p>（<code>ls</code> 的輸出只留檔案那一行。）有三點要知道：</p>
+<ul>
+<li>它<strong>沒有加密</strong>，就是一個純文字 JSON 檔，只是放在 repo 外面，不會被 commit。</li>
+<li><code>dotnet user-secrets set</code> 執行成功時，會把你設的值原樣印在畫面上（上面的輸出就是），指令本身也可能留在 shell 的歷史紀錄裡。在共用畫面或錄影時要注意。</li>
+<li>用 <code>Host.CreateApplicationBuilder</code> 或 ASP.NET Core 預設的建立方式時，<strong>只有環境是 Development 才會載入</strong> user-secrets。後面正式機的測試裡，這台電腦上明明有 user-secrets，切成 Production 就讀不到，這是預期的行為。</li>
+</ul>
+<p>Windows 上 user-secrets 存放的位置不同，本文環境沒有 Windows，沒有實際確認。</p>
+<p><strong>正式機：環境變數檔。</strong> 正式機用環境變數提供密碼。名稱裡的 <code>:</code> 換成雙底線 <code>__</code>，<code>Smtp:Password</code> 就是 <code>Smtp__Password</code>（這個對應方式在〈<a href="https://hn83320589.github.io/wenda-studio/blog/ai-code-local-vs-server/">AI 寫的程式本機能跑、上線就壞</a>〉談過）。值寫在主機上的一個檔案，權限設成只有 root 讀得到：</p>
+<div class="hl"><pre><span></span><code>$ cat /etc/order-notify/order-notify.env
+DOTNET_ENVIRONMENT=Production
+ConnectionStrings__Main=Server=db01;Database=shop;User Id=notify;Password=NewPass#1206;
+Smtp__Password=NewMail#1206
+$ ls -l /etc/order-notify/order-notify.env
+-rw------- 1 root root 146 Dec  6 09:05 /etc/order-notify/order-notify.env
+</code></pre></div>
+
+<p>（示範環境裡這個檔案放在另一個資料夾，路徑改寫成正式機的樣子，內容與權限相同。）用 systemd 執行時，在 service 檔指定這個檔案：</p>
+<div class="hl"><pre><span></span><code><span class="c1"># /etc/systemd/system/order-notify.service（節錄；本文環境沒有 systemd，這段沒有實際執行）</span>
+<span class="k">[Service]</span>
+<span class="na">User</span><span class="o">=</span><span class="s">ordernotify</span>
+<span class="na">WorkingDirectory</span><span class="o">=</span><span class="s">/srv/order-notify</span>
+<span class="na">EnvironmentFile</span><span class="o">=</span><span class="s">/etc/order-notify/order-notify.env</span>
+<span class="na">ExecStart</span><span class="o">=</span><span class="s">/usr/bin/dotnet /srv/order-notify/OrderNotify.dll</span>
+</code></pre></div>
+
+<p><code>EnvironmentFile</code> 是由 systemd 讀取再交給程式，所以檔案可以只讓 root 讀，執行程式的 <code>ordernotify</code> 帳號不需要讀檔權限。這點同樣沒有在本文環境驗證，設定前請在自己的主機確認。</p>
+<p>注意這個檔案<strong>不能直接拿 shell 的 <code>source</code> 載入</strong>：連線字串裡的分號在 shell 裡是指令分隔符號。實測用 bash 載入，<code>ConnectionStrings__Main</code> 只剩 <code>Server=db01</code>，後面的 <code>User Id=notify</code> 還被當成指令執行，出現 <code>User: command not found</code>。示範時我另外寫了一支逐行讀取、不經過 shell 展開的小腳本來模擬 <code>EnvironmentFile</code>，並先用 <code>printenv</code> 確認兩個值都完整。</p>
+<p>Laravel 專案的原則相同：<code>.env</code> 不進版控，<code>.env.example</code> 只列出要哪些鍵、不放值。</p>
+<h2>程式啟動時檢查：缺什麼、從哪裡來</h2>
+<p>設定拆成三個地方之後，最常出的問題是「正式機少設了一個」，程式要等到第一次寄信才失敗。所以讓程式一啟動就檢查，而且順便檢查<strong>密碼是從哪裡讀到的</strong>：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 啟動時檢查設定：缺什麼、從哪裡來；密碼只顯示來源，不顯示內容</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.Extensions.Configuration</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.Extensions.Configuration.EnvironmentVariables</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.Extensions.Hosting</span><span class="p">;</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">builder</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Host</span><span class="p">.</span><span class="n">CreateApplicationBuilder</span><span class="p">(</span><span class="n">args</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">config</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">IConfigurationRoot</span><span class="p">)</span><span class="n">builder</span><span class="p">.</span><span class="n">Configuration</span><span class="p">;</span>
+
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">required</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">"Smtp:Host"</span><span class="p">,</span><span class="w"> </span><span class="s">"Smtp:User"</span><span class="p">,</span><span class="w"> </span><span class="s">"Notify:BatchSize"</span><span class="w"> </span><span class="p">};</span><span class="w">   </span><span class="c1">// 一般設定</span>
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">secrets</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">"ConnectionStrings:Main"</span><span class="p">,</span><span class="w"> </span><span class="s">"Smtp:Password"</span><span class="w"> </span><span class="p">};</span><span class="w">      </span><span class="c1">// 機密設定</span>
+
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"環境：{builder.Environment.EnvironmentName}"</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">problems</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="p">();</span>
+
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">key</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">required</span><span class="p">.</span><span class="n">Concat</span><span class="p">(</span><span class="n">secrets</span><span class="p">))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">bool</span><span class="w"> </span><span class="n">isSecret</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">secrets</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">key</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">source</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">FindSource</span><span class="p">(</span><span class="n">config</span><span class="p">,</span><span class="w"> </span><span class="n">key</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">string</span><span class="w"> </span><span class="n">shown</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">source</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"（缺少）"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">isSecret</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"（已設定，不顯示）"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">config</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">!</span><span class="p">;</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  {key,-24} {shown,-20} 來源：{source ?? "</span><span class="o">-</span><span class="s">"}"</span><span class="p">);</span>
+
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">source</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="k">null</span><span class="p">)</span>
+<span class="w">        </span><span class="n">problems</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="s">$"缺少 {key}"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">else</span><span class="w"> </span><span class="nf">if</span><span class="w"> </span><span class="p">(</span><span class="n">isSecret</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">source</span><span class="p">.</span><span class="n">StartsWith</span><span class="p">(</span><span class="s">"appsettings"</span><span class="p">))</span>
+<span class="w">        </span><span class="n">problems</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="s">$"{key} 放在 {source}，這個檔案會進版控"</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">problems</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"設定檢查未通過，程式不啟動："</span><span class="p">);</span>
+<span class="w">    </span><span class="n">problems</span><span class="p">.</span><span class="n">ForEach</span><span class="p">(</span><span class="n">p</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  - {p}"</span><span class="p">));</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="p">}</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">"設定檢查通過"</span><span class="p">);</span>
+<span class="c1">// 這裡才開始真正的工作：await builder.Build().RunAsync();</span>
+<span class="k">return</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+
+<span class="c1">// 後加入的來源會蓋掉前面的，所以從最後一個往前找；空字串視為沒有設定</span>
+<span class="k">static</span><span class="w"> </span><span class="kt">string?</span><span class="w"> </span><span class="n">FindSource</span><span class="p">(</span><span class="n">IConfigurationRoot</span><span class="w"> </span><span class="n">root</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">key</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">root</span><span class="p">.</span><span class="n">Providers</span><span class="p">.</span><span class="n">Reverse</span><span class="p">())</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">TryGet</span><span class="p">(</span><span class="n">key</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="kt">var</span><span class="w"> </span><span class="n">v</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="kt">string</span><span class="p">.</span><span class="n">IsNullOrWhiteSpace</span><span class="p">(</span><span class="n">v</span><span class="p">))</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">switch</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">                </span><span class="n">FileConfigurationProvider</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">Source</span><span class="p">.</span><span class="n">Path</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="s">"檔案"</span><span class="p">,</span>
+<span class="w">                </span><span class="n">EnvironmentVariablesConfigurationProvider</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s">"環境變數"</span><span class="p">,</span>
+<span class="w">                </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">GetType</span><span class="p">().</span><span class="n">Name</span>
+<span class="w">            </span><span class="p">};</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">null</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>幾個設計上的考量：</p>
+<ul>
+<li><strong>密碼只印來源，不印內容。</strong> 啟動訊息常常會進 log，log 又常常被複製到聊天室。</li>
+<li><strong>空字串當成沒設定。</strong> 原本那個「移除密碼」的版本把值改成 <code>""</code>，程式讀得到鍵、讀不到值，最容易誤判成「有設定」。</li>
+<li><strong>找最後一個有值的來源。</strong> .NET 的設定是後加入的蓋掉前面的，預設順序是 <code>appsettings.json</code>、<code>appsettings.{環境}.json</code>、user-secrets（只有 Development）、環境變數、命令列參數。從最後一個往前找，找到的就是程式實際用的那一個。</li>
+<li><strong>專案檔用 <code>Microsoft.NET.Sdk.Web</code>。</strong> 這支示範雖然不是網站，但 Web SDK 內建 Hosting、設定與 user-secrets 的元件，不用另外裝 NuGet 套件。</li>
+</ul>
+<p>分別用三種狀況執行（開發者電腦用 <code>dotnet run --no-launch-profile</code>，環境名稱用 <code>DOTNET_ENVIRONMENT</code> 指定）：</p>
+<figure><img src="fig-3.png" alt="實際執行結果：舊設定檔與少設一個環境變數都在啟動時被擋下，設定齊全才通過" loading="lazy"><figcaption>實際執行結果：舊設定檔與少設一個環境變數都在啟動時被擋下，設定齊全才通過</figcaption></figure>
+<p>（圖是把程式輸出重排成表格；① 省略了 <code>Smtp:User</code>，② 和 ③ 省略了三個一般設定，它們都來自 <code>appsettings.json</code>。文字與數字與實際輸出相同。）</p>
+<p>①、② 的結束代碼都是 1，③ 是 0。另外在開發者電腦用 Development 執行，兩個密碼的來源顯示為 <code>secrets.json</code>，檢查通過。</p>
+<p>② 是最值得注意的情況：這台電腦上其實有 user-secrets，裡面也有 <code>Smtp:Password</code>，但 Production 不會載入它，所以照樣被擋下。如果沒有這個檢查，程式會正常啟動，等到第一封信要寄出去時才失敗。</p>
+<h2>commit 之前再擋一次</h2>
+<p>啟動檢查管的是「執行的時候」，還要有人管「commit 的時候」。git 的 pre-commit hook 會在每次 commit 前執行，結束代碼不是 0 就取消這次 commit。這支腳本只看這次「新增的行」，用兩條規則找看起來像密碼的內容：</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/usr/bin/env bash</span>
+<span class="c1"># 只檢查這次 commit「新增的行」，擋下看起來像寫死密碼的內容</span>
+<span class="nv">q</span><span class="o">=</span><span class="s2">"[\"']"</span>
+<span class="c1"># 規則一：JSON、C#、PHP 的「關鍵字: 或 = 或 =&gt; 接著一段 4 字以上的字串」</span>
+<span class="nv">p1</span><span class="o">=</span><span class="s2">"(password|pwd|secret|api_?key|token)[a-z_]*</span><span class="si">${</span><span class="nv">q</span><span class="si">}</span><span class="s2">?[[:space:]]*(:|=&gt;|=)[[:space:]]*</span><span class="si">${</span><span class="nv">q</span><span class="si">}</span><span class="s2">[^\"']{4,}</span><span class="si">${</span><span class="nv">q</span><span class="si">}</span><span class="s2">"</span>
+<span class="c1"># 規則二：連線字串裡的密碼欄位，值不加引號、以分號結尾</span>
+<span class="nv">p2</span><span class="o">=</span><span class="s2">"(password|pwd)=[^;\"'[:space:]]{4,}"</span>
+<span class="nv">hits</span><span class="o">=</span><span class="k">$(</span>git<span class="w"> </span>diff<span class="w"> </span>--cached<span class="w"> </span>-U0<span class="w"> </span>--no-color<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-E<span class="w"> </span><span class="s1">'^\+[^+]'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-i<span class="w"> </span>-E<span class="w"> </span>-e<span class="w"> </span><span class="s2">"</span><span class="nv">$p1</span><span class="s2">"</span><span class="w"> </span>-e<span class="w"> </span><span class="s2">"</span><span class="nv">$p2</span><span class="s2">"</span><span class="k">)</span>
+<span class="k">if</span><span class="w"> </span><span class="o">[[</span><span class="w"> </span>-n<span class="w"> </span><span class="nv">$hits</span><span class="w"> </span><span class="o">]]</span><span class="p">;</span><span class="w"> </span><span class="k">then</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"pre-commit：這次的變更裡疑似有密碼，已停止 commit："</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$hits</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span><span class="s1">'s/^/  /'</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"請改用 user-secrets 或環境變數；確定不是密碼，可用 git commit --no-verify 略過。"</span>
+<span class="w">  </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
+<span class="k">fi</span>
+</code></pre></div>
+
+<p>腳本放在 repo 的 <code>.githooks/pre-commit</code>，每個人 clone 之後執行一次 <code>git config core.hooksPath .githooks</code> 啟用。測試：把新密碼貼回 <code>appsettings.json</code>、同時新增一個讀設定的程式檔，一起 commit：</p>
+<div class="hl"><pre><span></span><code>$ git commit -m "先讓正式機能寄信"
+pre-commit：這次的變更裡疑似有密碼，已停止 commit：
+  +    "Password": "NewMail#1206"
+  +    "Main": "Server=db01;Database=shop;User Id=notify;Password=NewPass#1206;"
+請改用 user-secrets 或環境變數；確定不是密碼，可用 git commit --no-verify 略過。
+</code></pre></div>
+
+<p>讀設定的那一行 <code>var pwd = config["Smtp:Password"];</code>、空字串 <code>"Password": ""</code>，以及 Laravel 寫法的 <code>'password' =&gt; env('MAIL_PASSWORD')</code> 都沒有被擋，只單獨 commit 那個程式檔時可以正常完成。</p>
+<p>這裡要先說清楚它的限制：</p>
+<ul>
+<li><strong>它只是提醒，不是保證。</strong> hook 不會跟著 clone 自動啟用，<code>--no-verify</code> 也能略過。</li>
+<li><strong>規則越寬，誤擋越多。</strong> 我第一版的規則沒有要求值要有引號，結果把啟動檢查程式裡的 <code>bool isSecret = secrets.Contains(key);</code> 也擋下來了；寫在 hook 註解裡的範例字串也會擋到 hook 自己。現在這版是調整過的，換到你的專案，還是要拿既有程式碼試跑，看會不會誤擋。</li>
+<li>如果你用的程式碼託管平台有提供推送時的機密掃描，可以一起開；各平台的功能與方案不同，本文沒有測試。</li>
+</ul>
+<h2>要不要改寫歷史</h2>
+<p>密碼換掉之後，歷史裡的舊密碼已經沒有用了。改寫歷史解決的是另一件事：<strong>之後才拿到 repo 的人</strong>（例如這次的新外包，或日後要公開的作品）不會再看到舊密碼，也不會看出你的密碼長什麼樣子。</p>
+<p><code>git filter-repo</code> 可以把歷史中每一個版本裡的指定字串換掉。它要另外安裝（本文用 <code>pip install git-filter-repo</code>），而且官方建議在一份新的 clone 上執行：</p>
+<div class="hl"><pre><span></span><code>$ git clone -q --no-local OrderNotify OrderNotify-clean &amp;&amp; cd OrderNotify-clean
+$ printf 'Shop#2026db\nMail@pass88\n' &gt; ../old-passwords.txt
+$ git filter-repo --replace-text ../old-passwords.txt
+$ git log --oneline
+771b241 機密設定改由 user-secrets 與環境變數提供，啟動時檢查
+9780b40 移除密碼，appsettings.json 不進版控
+6486679 每批改成 100 筆
+2271002 初版：訂單成立後寄通知信
+$ git grep -c -F -f ../old-passwords.txt $(git rev-list --all)
+$ echo $?
+1
+</code></pre></div>
+
+<p>（<code>filter-repo</code> 本身的進度訊息省略。）改寫前，同一個 <code>git grep</code> 在兩個 commit 各找到 2 處；改寫後一處都沒有，原本的位置變成 <code>***REMOVED***</code>。</p>
+<p>代價也在這裡看得到：<strong>每一個 commit 的雜湊值都變了</strong>（<code>24a1f7c</code> 變成 <code>2271002</code>）。這代表：</p>
+<ul>
+<li>要用強制推送（force push）覆蓋遠端，這一步本文沒有實際執行。</li>
+<li>其他人手上的 clone 要刪掉重新 clone，不然下次推送又會把舊歷史帶回去。</li>
+<li>已經在別人手上的 clone、fork、備份，改寫不到。託管平台上的 fork 或 pull request 是否還留著舊 commit，各平台處理方式不同，本文沒有測試。</li>
+</ul>
+<p>所以改寫歷史適合在「交接或公開之前、參與的人還少」的時候做，而且一定排在換密碼之後。</p>
+<h2>交接時，密碼怎麼移交</h2>
+<p>前面的 <code>secrets</code> 陣列，順便也成了一份「這個系統需要哪些機密設定」的清單。交接時：</p>
+<ol>
+<li><strong>給清單，不給值。</strong> repo 裡有 <code>appsettings.json</code> 和啟動檢查，對方一跑就知道缺哪些鍵。</li>
+<li><strong>值另外給。</strong> 不要貼在 Email、聊天室或 issue 裡；能讓對方自己在各服務後台建立自己的帳號更好。</li>
+<li><strong>交接結束後再換一次。</strong> 離開的人知道的密碼，全部換掉。完整的交接盤點，可以參考〈<a href="https://hn83320589.github.io/wenda-studio/blog/outsourcer-handover-checklist/">外包說下個月不接了</a>〉。</li>
+</ol>
+<h2>結論</h2>
+<p>「把密碼刪掉、加進 .gitignore」只處理了現在這一版。完整的處理是四件事：</p>
+<ul>
+<li><strong>以前：</strong> 歷史裡的密碼當成已外流，先換掉；要交接或公開，再用 <code>git filter-repo</code> 清掉。</li>
+<li><strong>現在：</strong> 一般設定留在 <code>appsettings.json</code> 進版控，密碼在開發者電腦用 user-secrets、在正式機用權限 600 的環境變數檔。</li>
+<li><strong>執行時：</strong> 程式啟動就檢查設定缺不缺、密碼是不是從會進版控的檔案來的，不對就不啟動。</li>
+<li><strong>以後：</strong> pre-commit hook 在 commit 前提醒一次。</li>
+</ul>
+<p>如果你手上的系統也有密碼寫在程式或設定檔裡、又不確定有誰拿過那份程式碼，問達工作室可以先幫你盤點有哪些密碼要換、各自放在哪，再把設定改成上線和交接都不用再擔心的樣子。</p>
+<blockquote>
+<p>本文的 C# 啟動檢查（.NET SDK 8.0.134，Ubuntu 24.04，<code>Microsoft.NET.Sdk.Web</code> 專案，離線建置）、<code>dotnet user-secrets</code>、git 指令（git 2.43.0）、pre-commit hook、<code>git filter-repo</code>（a40bce548d2c）都在示範 repo 實際執行過，輸出與文中相同，部分輸出改成圖片重排、文字與數字未更動。示範 repo 與其中的密碼都是另外建立的假資料。正式機的環境變數檔以腳本模擬 systemd 的 <code>EnvironmentFile</code> 載入；systemd service 檔、強制推送、託管平台的 fork 與機密掃描、Windows 上的 user-secrets 都沒有實際執行或測試。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
