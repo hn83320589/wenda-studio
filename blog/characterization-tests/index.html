@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>免運門檻從 1,500 改成 2,000，順手整理程式後 VIP 每單少收 1 元：改舊系統前，先替「現在的行為」補測試｜問達工作室</title>
+<meta name="description" content="沒有測試的舊程式，改一個數字也不知道會不會牽動別的地方。這篇用一個示範情境，說明怎麼替舊程式補「特性測試」：先開一個縫讓日期能從外面給，用 192 組輸入把現在的結果全部記下來，把這次需求寫成「預期的差異」，改完一比對就抓到順手整理時弄錯的四捨五入。文中 C# 都實際執行過。">
+<meta property="og:title" content="免運門檻從 1,500 改成 2,000，順手整理程式後 VIP 每單少收 1 元：改舊系統前，先替「現在的行為」補測試｜問達工作室">
+<meta property="og:description" content="沒有測試的舊程式，改一個數字也不知道會不會牽動別的地方。這篇用一個示範情境，說明怎麼替舊程式補「特性測試」：先開一個縫讓日期能從外面給，用 192 組輸入把現在的結果全部記下來，把這次需求寫成「預期的差異」，改完一比對就抓到順手整理時弄錯的四捨五入。文中 C# 都實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/characterization-tests/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>免運門檻從 1,500 改成 2,000，順手整理程式後 VIP 每單少收 1 元：改舊系統前，先替「現在的行為」補測試</h1>
+<div class="meta"><span>2026-12-07</span><span>測試</span></div>
+<p>老闆傳來一句話：「下個月開始，免運門檻從 1,500 改成 2,000。」</p>
+<p>聽起來只是改一個數字。打開計算運費的程式，是一段寫了好幾年、經手過好幾個人的函式：VIP 打折、新會員折價券、12 月週年慶、離島運費，全部擠在同一個方法裡。沒有測試，沒有規格文件，網站上寫的活動說明也不確定還跟程式一不一致。</p>
+<p>改那個數字只要十秒。難的是改完之後，怎麼確定其他規則沒有跟著變？手動下幾張單看看？VIP、折價券、週年慶、本島離島，光是組合就有 16 種，每種還要挑幾個不同的金額，點不完，也記不住哪些點過。</p>
+<p>這篇示範的做法是：<strong>在動手之前，先把程式「現在的行為」全部記下來，當成測試。</strong> 改完之後，所有結果拿出來比，該變的有變、不該變的沒變，才算改完。</p>
+<p>以下的商店、程式、金額與活動規則都是虛構的示範情境。文中的 C# 程式都在 Ubuntu 24.04、.NET SDK 8.0.134 實際執行過，輸出與文中相同。</p>
+<h2>舊程式不需要先「對」，要先被記下來</h2>
+<p>一般寫測試，是先知道「正確答案」，再檢查程式有沒有算出來。舊系統的麻煩在於，沒有人說得清楚正確答案是什麼：當初的需求文件找不到，寫的人離職了，網站上的活動說明可能早就跟程式對不上。</p>
+<p>這時候程式本身就是唯一的規格。與其去猜它「應該」怎麼算，不如先記錄它「現在」怎麼算：給一組輸入，把輸出原封不動存起來，之後每次修改都拿來比對。這種測試叫做「特性測試」（characterization test），它不判斷對錯，只回答一個問題：<strong>這次修改，有沒有改到我沒打算改的東西？</strong></p>
+<p>示範的舊程式長這樣：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 示範用的「舊程式」：寫了好幾年、經手過好幾個人，沒有任何測試</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">PriceResult</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">Items</span><span class="p">;</span><span class="w">      </span><span class="c1">// 商品折扣後金額</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">Shipping</span><span class="p">;</span><span class="w">   </span><span class="c1">// 運費</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">Total</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Items</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">Shipping</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">OrderPricing</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">PriceResult</span><span class="w"> </span><span class="nf">Calculate</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">subtotal</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">level</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">region</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">coupon</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">decimal</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">subtotal</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">level</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"VIP"</span><span class="p">)</span>
+<span class="w">            </span><span class="n">amt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="n">Round</span><span class="p">(</span><span class="n">amt</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">0.95m</span><span class="p">,</span><span class="w"> </span><span class="n">MidpointRounding</span><span class="p">.</span><span class="n">AwayFromZero</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">coupon</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"NEW100"</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">amt</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">1000</span><span class="p">)</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">100</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">now</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">DateTime</span><span class="p">.</span><span class="n">Now</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">now</span><span class="p">.</span><span class="n">Month</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">12</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">now</span><span class="p">.</span><span class="n">Day</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">10</span><span class="p">)</span><span class="w">   </span><span class="c1">// 週年慶</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">amt</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">2000</span><span class="p">)</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">-=</span><span class="w"> </span><span class="mi">50</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">PriceResult</span><span class="p">();</span>
+<span class="w">        </span><span class="n">r</span><span class="p">.</span><span class="n">Items</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="p">)</span><span class="n">amt</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">region</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"離島"</span><span class="p">)</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Shipping</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">150</span><span class="p">;</span>
+<span class="w">        </span><span class="k">else</span><span class="w"> </span><span class="nf">if</span><span class="w"> </span><span class="p">(</span><span class="n">amt</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1500</span><span class="p">)</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Shipping</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">        </span><span class="k">else</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Shipping</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">80</span><span class="p">;</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">r</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>規則依序是：VIP 打 95 折（四捨五入到元）、<code>NEW100</code> 折價券在滿 1,000 時折 100、12 月 1 日到 10 日週年慶滿 2,000 再折 50，最後依地區算運費：離島一律 150，本島超過 1,500 免運，否則 80。</p>
+<p>整個流程如下，後面一步一步說明：</p>
+<figure><img src="fig-1.svg" alt="特性測試的流程：先記錄現況、把需求寫成預期的差異，改完後只有「符合需求的變更」才放行" loading="lazy"><figcaption>特性測試的流程：先記錄現況、把需求寫成預期的差異，改完後只有「符合需求的變更」才放行</figcaption></figure>
+<h2>第一步：開一個縫，讓日期可以從外面給</h2>
+<p>舊程式裡有一行 <code>DateTime.Now</code>。這代表同一組輸入，12 月 5 日跑和 12 月 15 日跑，結果會不一樣：今天記下來的結果，下週拿來比對就會「失敗」，但程式根本沒改。這種時好時壞的測試，很快就沒人相信。</p>
+<p>所以在記錄之前，要先做一個最小的改動：把日期變成參數，原本的方法保留，改成用 <code>DateTime.Now</code> 呼叫新方法。這種「不改變行為、只讓外面能控制某個值」的切入點，常被稱為「縫」（seam）。</p>
+<div class="hl"><pre><span></span><code><span class="gu">@@ -9,6 +9,9 @@ public class PriceResult</span>
+<span class="w"> </span>public static class OrderPricing
+<span class="w"> </span>{
+<span class="w"> </span>    public static PriceResult Calculate(int subtotal, string level, string region, string coupon)
+<span class="gi">+        =&gt; Calculate(subtotal, level, region, coupon, DateTime.Now);   // 原本的呼叫端不用改</span>
+<span class="gi">+</span>
+<span class="gi">+    public static PriceResult Calculate(int subtotal, string level, string region, string coupon, DateTime today)</span>
+<span class="w"> </span>    {
+<span class="w"> </span>        decimal amt = subtotal;
+<span class="w"> </span>        if (level == "VIP")
+<span class="gu">@@ -17,7 +20,7 @@ public static class OrderPricing</span>
+<span class="w"> </span>        {
+<span class="w"> </span>            if (amt &gt;= 1000) amt = amt - 100;
+<span class="w"> </span>        }
+<span class="gd">-        var now = DateTime.Now;</span>
+<span class="gi">+        var now = today;</span>
+<span class="w"> </span>        if (now.Month == 12 &amp;&amp; now.Day &lt;= 10)   // 週年慶
+<span class="w"> </span>        {
+<span class="w"> </span>            if (amt &gt;= 2000) amt -= 50;
+</code></pre></div>
+
+<p>（上面是 <code>git diff</code> 的實際輸出，只拿掉了最前面的檔名與 index 幾行。）</p>
+<p>這是補測試之前唯一允許的修改，而且要小到用眼睛就能確認行為沒變。其他想整理的地方，全部等測試補好再說。</p>
+<h2>第二步：列出輸入組合，把現在的結果全部記下來</h2>
+<p>接下來決定要餵哪些輸入。會員等級、地區、折價券、日期各兩種，全部組合起來是 16 種；金額不可能每一元都測，挑法是<strong>看程式裡的每一個比較和每一次進位，在它兩邊各放一個值</strong>：</p>
+<ul>
+<li><code>amt &gt; 1500</code>：放 1,500 和 1,501</li>
+<li><code>amt &gt;= 2000</code>、新門檻 2,000：放 2,000 和 2,001</li>
+<li><code>amt &gt;= 1000</code>（折價券）：放 990、1,030、1,099，VIP 打折後會落在 1,000 的兩側</li>
+<li><code>Math.Round</code>：放幾個打 95 折後剛好是 .5 的金額，例如 1,030 × 0.95 = 978.5</li>
+</ul>
+<p>最後挑了 12 個金額，乘上 16 種組合，共 192 組。記錄的程式很短，用舊程式把每一組算一次，結果寫成一個以 tab 分隔的文字檔：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 用法：dotnet run -- record golden.tsv   用目前的程式記錄所有組合的結果</span>
+<span class="c1">//       dotnet run -- verify golden.tsv   用目前的程式重算，和記錄比對</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">mode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">0</span><span class="p">];</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">file</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">args</span><span class="p">[</span><span class="mi">1</span><span class="p">];</span>
+
+<span class="kt">int</span><span class="p">[]</span><span class="w"> </span><span class="n">subtotals</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="mi">990</span><span class="p">,</span><span class="w"> </span><span class="mi">1030</span><span class="p">,</span><span class="w"> </span><span class="mi">1099</span><span class="p">,</span><span class="w"> </span><span class="mi">1500</span><span class="p">,</span><span class="w"> </span><span class="mi">1501</span><span class="p">,</span><span class="w"> </span><span class="mi">1550</span><span class="p">,</span><span class="w"> </span><span class="mi">1610</span><span class="p">,</span><span class="w"> </span><span class="mi">2000</span><span class="p">,</span><span class="w"> </span><span class="mi">2001</span><span class="p">,</span><span class="w"> </span><span class="mi">2110</span><span class="p">,</span><span class="w"> </span><span class="mi">2150</span><span class="p">,</span><span class="w"> </span><span class="mi">3000</span><span class="w"> </span><span class="p">};</span>
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">levels</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">"一般"</span><span class="p">,</span><span class="w"> </span><span class="s">"VIP"</span><span class="w"> </span><span class="p">};</span>
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">regions</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">"本島"</span><span class="p">,</span><span class="w"> </span><span class="s">"離島"</span><span class="w"> </span><span class="p">};</span>
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">coupons</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">"-"</span><span class="p">,</span><span class="w"> </span><span class="s">"NEW100"</span><span class="w"> </span><span class="p">};</span>
+<span class="n">DateTime</span><span class="p">[]</span><span class="w"> </span><span class="n">dates</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">new</span><span class="p">(</span><span class="mi">2026</span><span class="p">,</span><span class="w"> </span><span class="mi">11</span><span class="p">,</span><span class="w"> </span><span class="mi">20</span><span class="p">),</span><span class="w"> </span><span class="k">new</span><span class="p">(</span><span class="mi">2026</span><span class="p">,</span><span class="w"> </span><span class="mi">12</span><span class="p">,</span><span class="w"> </span><span class="mi">5</span><span class="p">)</span><span class="w"> </span><span class="p">};</span><span class="w">   </span><span class="c1">// 週年慶期間外、期間內</span>
+
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">mode</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"record"</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">lines</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">"小計\t會員\t地區\t折扣碼\t日期\t商品金額\t運費\t應付"</span><span class="w"> </span><span class="p">};</span>
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">subtotals</span><span class="p">)</span><span class="w"> </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">l</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">levels</span><span class="p">)</span><span class="w"> </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">regions</span><span class="p">)</span>
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">c</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">coupons</span><span class="p">)</span><span class="w"> </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">d</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">dates</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">OrderPricing</span><span class="p">.</span><span class="n">Calculate</span><span class="p">(</span><span class="n">s</span><span class="p">,</span><span class="w"> </span><span class="n">l</span><span class="p">,</span><span class="w"> </span><span class="n">r</span><span class="p">,</span><span class="w"> </span><span class="n">c</span><span class="p">,</span><span class="w"> </span><span class="n">d</span><span class="p">);</span>
+<span class="w">        </span><span class="n">lines</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="s">$"{s}\t{l}\t{r}\t{c}\t{d:yyyy-MM-dd}\t{p.Items}\t{p.Shipping}\t{p.Total}"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">File</span><span class="p">.</span><span class="n">WriteAllLines</span><span class="p">(</span><span class="n">file</span><span class="p">,</span><span class="w"> </span><span class="n">lines</span><span class="p">);</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"已記錄 {lines.Count - 1} 組到 {file}"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>記錄兩次，確認結果完全一樣，這份檔案才能當基準。如果兩次不一樣，代表程式裡還有別的不固定因素（時間、亂數、資料庫裡會變的資料），要回頭再開縫：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run -- record golden.tsv
+已記錄 192 組到 golden.tsv
+$ dotnet run -- record golden2.tsv
+$ sha256sum golden.tsv golden2.tsv
+887e1ce3de71cf66ca9e043d167ae2616ac107498e90c20b9c0e8055090046a9  golden.tsv
+887e1ce3de71cf66ca9e043d167ae2616ac107498e90c20b9c0e8055090046a9  golden2.tsv
+</code></pre></div>
+
+<p>這份 <code>golden.tsv</code> 要和程式一起放進版本控制。它就是這段程式目前的「規格」，而且是可以被執行檢查的規格。</p>
+<h2>記錄時看到奇怪的結果：照記，不要順手修</h2>
+<p>把檔案打開來看，通常會發現幾個怪地方。這個示範裡就有兩個：</p>
+<figure><img src="fig-2.png" alt="golden.tsv 節錄（實際輸出）：剛好 1,500 元還是收運費；用了折價券之後跌破門檻，也要付運費" loading="lazy"><figcaption>golden.tsv 節錄（實際輸出）：剛好 1,500 元還是收運費；用了折價券之後跌破門檻，也要付運費</figcaption></figure>
+<ol>
+<li><strong>剛好 1,500 元還是要付 80 元運費。</strong> 網站寫「滿 1,500 免運」，程式寫的是 <code>amt &gt; 1500</code>，差一個等號。</li>
+<li><strong>用了折價券之後跌破門檻，就要付運費。</strong> 1,550 元的訂單用 <code>NEW100</code> 折成 1,450，再加 80 元運費，實付 1,530，只比不用折價券少 20 元。</li>
+</ol>
+<p>看到這種結果，直覺會想順手修掉。先不要。理由有三個：</p>
+<ul>
+<li><strong>你不知道這是 bug 還是當初刻意的。</strong> 「折價後未滿門檻要付運費」很可能是老闆當年的決定。</li>
+<li><strong>可能有別的地方依賴它。</strong> 例如報表或對帳程式，是照「現在的算法」去核對金額的。</li>
+<li><strong>混在一起改，出事時分不清是哪個改動造成的。</strong> 這次的任務是改門檻，就只改門檻。</li>
+</ul>
+<p>正確的做法是照現在的結果記下來，另外列一張「待確認」清單拿去問老闆。確認是 bug，再開一次獨立的修改，到時候這份基準一樣能幫你確認「只改到那一個地方」。</p>
+<p>這裡也順帶留了一個問題：新門檻要寫成 <code>&gt; 2000</code> 還是 <code>&gt;= 2000</code>？為了不改到其他行為，這次先沿用原本的 <code>&gt;</code>，和「剛好 1,500 要不要收運費」一起放進待確認清單。</p>
+<h2>第三步：把這次的需求寫成「預期的差異」</h2>
+<p>有了基準，比對就不是「結果完全一樣」，而是「只有該變的地方變了」。這次的需求翻成程式的語言是：<strong>本島、商品金額在 1,501 到 2,000 之間的組合，原本免運，之後要收 80 元；其他所有組合，結果一律不變。</strong></p>
+<div class="hl"><pre><span></span><code><span class="c1">// verify：舊結果套上「這次需求預期的變化」，和新程式算出來的比</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">same</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">changed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">unexpected</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="p">();</span>
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">line</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">ReadLines</span><span class="p">(</span><span class="n">file</span><span class="p">).</span><span class="n">Skip</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">line</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">'\t'</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span><span class="w"> </span><span class="n">oldItems</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">5</span><span class="p">]),</span><span class="w"> </span><span class="n">oldShip</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">6</span><span class="p">]);</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">d</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">DateTime</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">4</span><span class="p">]);</span>
+
+<span class="w">    </span><span class="c1">// 這次的需求：本島免運門檻 1,500 → 2,000，其他規則一律不變</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">expItems</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">oldItems</span><span class="p">;</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">expShip</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"本島"</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">oldItems</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1500</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">oldItems</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">2000</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">80</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">oldShip</span><span class="p">;</span>
+
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">OrderPricing</span><span class="p">.</span><span class="n">Calculate</span><span class="p">(</span><span class="n">s</span><span class="p">,</span><span class="w"> </span><span class="n">f</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="n">f</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="n">f</span><span class="p">[</span><span class="mi">3</span><span class="p">],</span><span class="w"> </span><span class="n">d</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">Items</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">expItems</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">Shipping</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">expShip</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">expShip</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">oldShip</span><span class="p">)</span><span class="w"> </span><span class="n">same</span><span class="o">++</span><span class="p">;</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="n">changed</span><span class="o">++</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">else</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">unexpected</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="s">$"{s,5} {f[1],-3} {f[2]} {f[3],-6} {d:MM/dd}  預期 {expItems}+{expShip}={expItems + expShip}  實際 {p.Items}+{p.Shipping}={p.Total}"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"共 {same + changed + unexpected.Count} 組：不變 {same}、符合需求的變更 {changed}、非預期 {unexpected.Count}"</span><span class="p">);</span>
+<span class="n">unexpected</span><span class="p">.</span><span class="n">ForEach</span><span class="p">(</span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">);</span>
+<span class="n">Environment</span><span class="p">.</span><span class="n">ExitCode</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">unexpected</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+</code></pre></div>
+
+<p>寫好之後，<strong>先在還沒改的程式上跑一次</strong>。這時它應該要失敗，而且失敗的範圍剛好是這次要改的部分：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run -- verify golden.tsv
+共 192 組：不變 159、符合需求的變更 0、非預期 33
+ 1501 一般  本島 -      11/20  預期 1501+80=1581  實際 1501+0=1501
+ 1501 一般  本島 -      12/05  預期 1501+80=1581  實際 1501+0=1501
+ 1550 一般  本島 -      11/20  預期 1550+80=1630  實際 1550+0=1550
+（以下 30 列略）
+</code></pre></div>
+
+<p>這一步是在檢查「需求寫對了沒」。33 組都是本島、金額落在 1,501 到 2,000 之間、原本免運的組合，和預期一致。如果這裡一列都沒有失敗，或失敗的範圍很奇怪，代表規則寫錯了，改程式之前就要先修正它。</p>
+<h2>第四步：改程式，比對抓到一個「順手」的錯</h2>
+<p>真正修改時，工程師覺得原本的程式太亂，順手整理了一下：數字抽成常數、<code>if</code> 改成三元運算、週年慶判斷抽成方法。看起來乾淨很多：</p>
+<div class="hl"><pre><span></span><code><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">OrderPricing</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="kt">decimal</span><span class="w"> </span><span class="n">VipRate</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0.95m</span><span class="p">;</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="kt">decimal</span><span class="w"> </span><span class="n">FreeShippingThreshold</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">2000m</span><span class="p">;</span><span class="w">   </span><span class="c1">// 原本 1500</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">MainIslandShipping</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">80</span><span class="p">;</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">OuterIslandShipping</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">150</span><span class="p">;</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">PriceResult</span><span class="w"> </span><span class="nf">Calculate</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">subtotal</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">level</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">region</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">coupon</span><span class="p">)</span>
+<span class="w">        </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Calculate</span><span class="p">(</span><span class="n">subtotal</span><span class="p">,</span><span class="w"> </span><span class="n">level</span><span class="p">,</span><span class="w"> </span><span class="n">region</span><span class="p">,</span><span class="w"> </span><span class="n">coupon</span><span class="p">,</span><span class="w"> </span><span class="n">DateTime</span><span class="p">.</span><span class="n">Now</span><span class="p">);</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">PriceResult</span><span class="w"> </span><span class="nf">Calculate</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">subtotal</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">level</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">region</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">coupon</span><span class="p">,</span><span class="w"> </span><span class="n">DateTime</span><span class="w"> </span><span class="n">today</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">decimal</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">subtotal</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">level</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"VIP"</span><span class="p">)</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="n">Round</span><span class="p">(</span><span class="n">amt</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">VipRate</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">coupon</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"NEW100"</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">1000</span><span class="p">)</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">-=</span><span class="w"> </span><span class="mi">100</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">IsAnniversary</span><span class="p">(</span><span class="n">today</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">2000</span><span class="p">)</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">-=</span><span class="w"> </span><span class="mi">50</span><span class="p">;</span>
+
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">PriceResult</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">Items</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="p">)</span><span class="n">amt</span><span class="p">,</span>
+<span class="w">            </span><span class="n">Shipping</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">region</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"離島"</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="n">OuterIslandShipping</span>
+<span class="w">                     </span><span class="p">:</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">FreeShippingThreshold</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">0</span>
+<span class="w">                     </span><span class="p">:</span><span class="w"> </span><span class="n">MainIslandShipping</span><span class="p">,</span>
+<span class="w">        </span><span class="p">};</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="k">static</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="nf">IsAnniversary</span><span class="p">(</span><span class="n">DateTime</span><span class="w"> </span><span class="n">d</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">d</span><span class="p">.</span><span class="n">Month</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">12</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">d</span><span class="p">.</span><span class="n">Day</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">10</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>編譯通過。用一般會員、本島、不用折價券試 1,500、1,800、2,500 三個金額，應付分別是 1,580、1,880、2,500，都符合新門檻。然後跑比對：</p>
+<figure><img src="fig-3.png" alt="實際執行結果：門檻的 33 組變更裡有 27 組符合預期，另外 40 組非預期，全部是 VIP、而且打折後剛好是 .5 的金額（40 列中節錄 6 列）" loading="lazy"><figcaption>實際執行結果：門檻的 33 組變更裡有 27 組符合預期，另外 40 組非預期，全部是 VIP、而且打折後剛好是 .5 的金額（40 列中節錄 6 列）</figcaption></figure>
+<p>40 組非預期，全部是 VIP，差額都是 1 元。原因在這一行：</p>
+<div class="hl"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">level</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"VIP"</span><span class="p">)</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="n">Round</span><span class="p">(</span><span class="n">amt</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">VipRate</span><span class="p">);</span>
+</code></pre></div>
+
+<p>舊程式寫的是 <code>Math.Round(amt * 0.95m, MidpointRounding.AwayFromZero)</code>，整理時第二個參數不見了。<code>Math.Round</code> 不指定進位方式時，預設是 <code>MidpointRounding.ToEven</code>：剛好是 .5 的時候，捨入到最接近的<strong>偶數</strong>，也就是常說的「銀行家捨入」。978.5 會變成 978，不是 979。</p>
+<p>這個錯有幾個特性，讓它很難靠手動測出來。下表左邊是小計乘上 0.95 的原始結果，「舊」是舊程式的 <code>AwayFromZero</code>，「新」是整理後的 <code>ToEven</code>：</p>
+<table>
+<thead>
+<tr>
+<th>小計</th>
+<th>× 0.95</th>
+<th>舊</th>
+<th>新</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>990</td>
+<td>940.5</td>
+<td>941</td>
+<td>940</td>
+</tr>
+<tr>
+<td>1,030</td>
+<td>978.5</td>
+<td>979</td>
+<td>978</td>
+</tr>
+<tr>
+<td>1,550</td>
+<td>1,472.5</td>
+<td>1,473</td>
+<td>1,472</td>
+</tr>
+<tr>
+<td>1,610</td>
+<td>1,529.5</td>
+<td>1,530</td>
+<td>1,530</td>
+</tr>
+<tr>
+<td>2,110</td>
+<td>2,004.5</td>
+<td>2,005</td>
+<td>2,004</td>
+</tr>
+<tr>
+<td>2,150</td>
+<td>2,042.5</td>
+<td>2,043</td>
+<td>2,042</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>只有 VIP、而且打折後剛好是 .5 的金額才會錯。</strong> 手動試的 1,500、1,800、2,500 都不是。</li>
+<li><strong>就算挑到 .5，也可能剛好不會錯。</strong> 1,610 × 0.95 = 1,529.5，往偶數捨入和四捨五入都是 1,530。這組在比對結果裡沒有出現，不是因為它被測漏，而是兩種算法剛好一樣。</li>
+<li><strong>錯了也不會報錯。</strong> 每張單少收 1 元，系統照常運作，要到月底對帳差了一些零頭，才會有人開始找。</li>
+</ul>
+<p>修正就是把參數加回去：</p>
+<div class="hl"><pre><span></span><code><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">level</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"VIP"</span><span class="p">)</span><span class="w"> </span><span class="n">amt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="n">Round</span><span class="p">(</span><span class="n">amt</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">VipRate</span><span class="p">,</span><span class="w"> </span><span class="n">MidpointRounding</span><span class="p">.</span><span class="n">AwayFromZero</span><span class="p">);</span>
+</code></pre></div>
+
+<p>再跑一次比對，如上圖下半部：不變 159、符合需求的變更 33、非預期 0，結束代碼 0。33 組變更和第三步「還沒改程式時失敗的 33 組」是同一批，需求做到了，其他地方沒動到。</p>
+<h2>第五步：更新基準，差異拿給老闆看</h2>
+<p>確認之後，用新程式重新記錄一次基準，連同程式一起提交。<code>git diff</code> 剛好 33 列改變：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run -- record golden.tsv
+已記錄 192 組到 golden.tsv
+$ git diff --stat golden.tsv
+ golden.tsv | 66 +++++++++++++++++++++++++++++++-------------------------------
+ 1 file changed, 33 insertions(+), 33 deletions(-)
+</code></pre></div>
+
+<p>這份差異不只是給工程師看的。它是一張「這次修改之後，哪些訂單的金額會變」的清單，非技術背景的老闆也看得懂。例如其中這兩列：</p>
+<div class="hl"><pre><span></span><code>-2000   一般  本島  -   2026-12-05  1950    0   1950
++2000   一般  本島  -   2026-12-05  1950    80  2030
+</code></pre></div>
+
+<p>週年慶期間買 2,000 元，折 50 變成 1,950，在新規則下沒有超過 2,000，要付 80 元運費，實付 2,030。舊規則下這筆是免運的。這是不是老闆想要的結果？程式沒辦法回答，但現在至少有人會在上線前看到它，而不是等客人來問。</p>
+<h2>先從哪裡開始補</h2>
+<p>一個沒有測試的舊系統，不可能一次全部補上，也沒有必要。比較實際的順序是：</p>
+<ol>
+<li><strong>這次要改的那段。</strong> 像本文一樣，改之前先補，改完就有一份基準留下來。</li>
+<li><strong>最常被改、最常出問題的地方。</strong> 看版本控制的修改紀錄，哪些檔案最常被動；看問題回報，哪些功能最常被抱怨。</li>
+<li><strong>先挑純計算的函式。</strong> 價格、運費、薪資、報表數字這類「給輸入、得輸出」的程式最好記錄。會讀寫資料庫或檔案的程式也能做，但要先開縫把資料來源換掉，或改成記錄它寫出去的內容，工作量大很多，值得的時候再做。</li>
+</ol>
+<p>另外，本文為了在沙盒裡能實際執行（沙盒無法下載套件），用一支 console 程式示範記錄和比對。實際專案裡，可以把同樣的做法放進團隊用的測試框架，例如 xUnit 或 NUnit：讀入 <code>golden.tsv</code>，每一列當成一個測試案例，就能和其他測試一起在建置時自動跑。框架的寫法本文沒有實際執行。</p>
+<h2>結論</h2>
+<p>改舊系統最怕的不是改不出來，而是改完不知道動到了什麼。特性測試處理的就是這件事：</p>
+<ul>
+<li><strong>先記錄，不判斷。</strong> 程式現在怎麼算就怎麼記，奇怪的結果另外列待確認，不在同一次修改裡修。</li>
+<li><strong>先開縫，再記錄。</strong> 時間、亂數這類每次跑都會變的東西，要先能從外面固定，基準才可靠。</li>
+<li><strong>挑值看程式。</strong> 每個比較的兩側、每次進位的 .5，都要有一組輸入。</li>
+<li><strong>需求寫成預期的差異。</strong> 改之前先跑一次，失敗的範圍要剛好等於這次要改的範圍；改之後，非預期要是 0。</li>
+<li><strong>基準跟著程式走。</strong> 放進版本控制，下一個接手的人改之前就有東西可以比。</li>
+</ul>
+<p>這次抓到的是 1 元的四捨五入，在別的系統可能是報表少一欄、批次少算一天。如果你手上的系統也是「改一行就怕壞三個地方」，問達工作室可以先幫你找出這次要動的範圍、補上這類測試，再開始修改。</p>
+<blockquote>
+<p>本文的 C# 程式（舊程式、加上日期參數後的版本、記錄與比對程式、整理後的版本與修正）都在 Ubuntu 24.04、.NET SDK 8.0.134 實際執行過，文中的輸出（記錄結果、雜湊值、三次比對結果、<code>git diff</code>）與實際輸出相同；比對結果太長的地方有節錄並標註，執行結果圖是把終端機輸出重排成圖片，文字未更動。xUnit、NUnit 的寫法沒有實際執行。<code>Math.Round</code> 的預設進位方式（<code>MidpointRounding.ToEven</code>）由本文的比對結果實際觀察到，與 .NET 官方文件的說明一致。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
