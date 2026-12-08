@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>最後一件商品被兩個人同時買走，後台庫存還顯示 0：先查再扣擋不住超賣，包了交易也一樣｜問達工作室</title>
+<meta name="description" content="兩位客人幾乎同時結帳最後一件商品，兩張訂單都成立，後台庫存卻顯示 0，看不出任何異狀。這篇用一個示範情境，說明「先查庫存再扣」為什麼會超賣、為什麼只包交易沒有用，改成條件式 UPDATE 或 SELECT ... FOR UPDATE 的寫法與取捨，以及怎麼寫並行測試確認真的擋住了。文中 PHP 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:title" content="最後一件商品被兩個人同時買走，後台庫存還顯示 0：先查再扣擋不住超賣，包了交易也一樣｜問達工作室">
+<meta property="og:description" content="兩位客人幾乎同時結帳最後一件商品，兩張訂單都成立，後台庫存卻顯示 0，看不出任何異狀。這篇用一個示範情境，說明「先查庫存再扣」為什麼會超賣、為什麼只包交易沒有用，改成條件式 UPDATE 或 SELECT ... FOR UPDATE 的寫法與取捨，以及怎麼寫並行測試確認真的擋住了。文中 PHP 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/prevent-overselling/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>最後一件商品被兩個人同時買走，後台庫存還顯示 0：先查再扣擋不住超賣，包了交易也一樣</h1>
+<div class="meta"><span>2026-12-08</span><span>開發實作</span></div>
+<p>晚上 9 點，網店的限量手工鑰匙圈剩最後一件。兩位客人幾乎同一秒按下結帳，兩張訂單都成立、都付款成功。</p>
+<p>後台的庫存欄位顯示 0，看起來一切正常。直到隔天出貨，倉庫才發現架上只有一件，只好打電話跟其中一位客人道歉退款。</p>
+<p>回頭看程式，扣庫存的邏輯很直覺：先查還有沒有貨，有就扣、成立訂單，沒有就顯示「已售完」。單獨一個人買的時候，這段程式從來沒錯過。問題只在「同時」。</p>
+<p>這篇示範怎麼在測試環境把這個狀況重現出來，再比較幾種寫法，最後用同一支並行測試確認修好了。</p>
+<p>以下的商店、商品、買家與時間都是虛構的示範情境。文中的 PHP 與 SQL 都在 Ubuntu 24.04、PHP 8.3.6、MariaDB 10.11.14 實際執行過，輸出與文中相同。</p>
+<h2>問題出在「查」和「扣」中間的空檔</h2>
+<p>原本的寫法大概是這樣（節錄自示範程式，<code>$work</code> 是用來模擬查完庫存之後的處理時間，例如算價格、檢查折價券，下面的測試都設成 0）：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 寫法 1：先查庫存，程式算好新數字再寫回去（舊程式常見）</span>
+<span class="x">function buy_v1(PDO $pdo, int $productId, string $buyer, int $qty, int $work): string {</span>
+<span class="x">    $stock = $pdo-&gt;query("SELECT stock FROM products WHERE id = $productId")-&gt;fetchColumn();</span>
+<span class="x">    if ($stock &lt; $qty) return '已售完';</span>
+<span class="x">    usleep($work);                                   // 算價格、檢查折價券……</span>
+<span class="x">    $pdo-&gt;prepare('UPDATE products SET stock = ? WHERE id = ?')</span>
+<span class="x">        -&gt;execute([$stock - $qty, $productId]);</span>
+<span class="x">    $pdo-&gt;prepare('INSERT INTO orders (product_id, buyer, qty) VALUES (?, ?, ?)')</span>
+<span class="x">        -&gt;execute([$productId, $buyer, $qty]);</span>
+<span class="x">    return '成立';</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<p>一個人買的時候沒問題。兩個人同時買，就會變成下面這樣：</p>
+<figure><img src="fig-1.svg" alt="先查再扣：兩個請求都在對方扣庫存之前查到「還有 1 件」，各自寫回 0" loading="lazy"><figcaption>先查再扣：兩個請求都在對方扣庫存之前查到「還有 1 件」，各自寫回 0</figcaption></figure>
+<p>兩邊都把「自己算出來的 0」寫回去，第二次寫入蓋掉了第一次，庫存看起來完全正常。這也是這類問題難查的原因：<strong>庫存欄位不會變成負數，只有拿訂單數去對才看得出來。</strong> 所以就算在資料表加上 <code>CHECK (stock &gt;= 0)</code>，也擋不住這種寫法。</p>
+<h2>先在測試環境重現</h2>
+<p>要確認修好了，得先能穩定重現。手動開兩個瀏覽器分頁按結帳，時間很難剛好對上；比較可靠的是寫一支小程式，讓多個程序約好同一個時間點一起下單，跑很多輪，統計有幾輪超賣。</p>
+<div class="hl"><pre><span></span><code><span class="x">// 並行測試的核心（節錄）：N 個程序各開自己的連線，約好同一時間呼叫下單函式</span>
+<span class="x">$startAt = microtime(true) + 0.3;               // 所有程序約好同一時間出手</span>
+<span class="x">$pids = [];</span>
+<span class="x">for ($i = 1; $i &lt;= $buyers; $i++) {</span>
+<span class="x">    $pid = pcntl_fork();</span>
+<span class="x">    if ($pid === 0) {</span>
+<span class="x">        $conn = db();                            // 每個買家自己的連線</span>
+<span class="x">        time_sleep_until($startAt);</span>
+<span class="x">        $fn($conn, 1, "buyer$i", 1, $work);</span>
+<span class="x">        exit(0);</span>
+<span class="x">    }</span>
+<span class="x">    $pids[] = $pid;</span>
+<span class="x">}</span>
+<span class="x">foreach ($pids as $pid) pcntl_waitpid($pid, $status);</span>
+<span class="x">// 接著查訂單數與剩餘庫存，訂單數大於開賣前的庫存就算這輪超賣</span>
+</code></pre></div>
+
+<p>每一輪開始前把訂單清空、庫存設回去，結束後查兩個數字：成立了幾張訂單、庫存剩多少。重點是比對「訂單數」和「開賣前的庫存」，只看庫存會被騙。</p>
+<p>先跑題目的情境：2 個人搶最後 1 件，跑 50 輪。</p>
+<div class="hl"><pre><span></span><code>$ php race.php 1 2 1 50 0
+第 1 輪：成立訂單 2 張，剩餘庫存 0
+寫法 1｜2 人搶 1 件、50 輪、處理時間 0 ms｜超賣的輪數 50／50｜單輪最多 2 張訂單｜庫存最低 0
+</code></pre></div>
+
+<p>50 輪全部超賣，而且每一輪的庫存都是 0。要提醒的是，這支測試刻意讓所有程序在同一個時間點出手，所以重現率很高；平常的流量下，兩個人要在幾毫秒內同時結帳的機會小得多。但限量、搶購、整點開賣這類情境，就是在製造這種「同時」。</p>
+<h2>包進交易，為什麼還是超賣</h2>
+<p>很多人的第一個反應是「加交易」。寫法 2 把同一段程式包進 <code>beginTransaction()</code> 和 <code>commit()</code>，其他不變。實際跑 20 個人搶 5 件，結果還是一樣超賣（數字在下面的結果圖）。</p>
+<p>原因是交易保證的是「扣庫存和新增訂單一起成功或一起失敗」，並沒有保證「查到的數字到寫入時還成立」。MariaDB／MySQL 的 InnoDB 預設隔離等級是 REPEATABLE READ，交易裡一般的 <code>SELECT</code> 讀的是快照，不會鎖住那一列。兩個交易都讀到同一個數字，後到的 <code>UPDATE</code> 會等前一個 commit，然後照樣把自己算好的值寫上去。</p>
+<p>補充一個版本差異：MariaDB 有一個設定 <code>innodb_snapshot_isolation</code>，開啟後，寫入「交易開始後已被別人改過」的資料列會直接報錯。本文環境（10.11）預設是關閉的；我在同一個環境把它開啟，再用寫法 2 跑 10 輪（20 人搶 5 件），10 輪都沒有超賣，但大部分買家拿到 <code>1020 Record has changed since last read</code> 錯誤，5 件每輪最多只賣出 3 件。依 MariaDB 的問題單（MDEV-35124、MDEV-35488），11.6 之後預設改為開啟，本文沒有在新版實測。不管哪一種，都不是我們要的結果：要嘛超賣，要嘛明明有貨卻買不到。</p>
+<h2>解法一：條件式 UPDATE，讓資料庫判斷夠不夠</h2>
+<p>把「判斷」搬進 <code>UPDATE</code> 的 <code>WHERE</code> 裡，扣得到才成立訂單：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 寫法 3：條件式 UPDATE，扣得到才成立訂單</span>
+<span class="x">function buy_v3(PDO $pdo, int $productId, string $buyer, int $qty, int $work): string {</span>
+<span class="x">    usleep($work);</span>
+<span class="x">    $pdo-&gt;beginTransaction();</span>
+<span class="x">    $upd = $pdo-&gt;prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock &gt;= ?');</span>
+<span class="x">    $upd-&gt;execute([$qty, $productId, $qty]);</span>
+<span class="x">    if ($upd-&gt;rowCount() !== 1) {                    // 0 列 = 庫存不夠，什麼都沒改</span>
+<span class="x">        $pdo-&gt;rollBack();</span>
+<span class="x">        return '已售完';</span>
+<span class="x">    }</span>
+<span class="x">    $pdo-&gt;prepare('INSERT INTO orders (product_id, buyer, qty) VALUES (?, ?, ?)')</span>
+<span class="x">        -&gt;execute([$productId, $buyer, $qty]);</span>
+<span class="x">    $pdo-&gt;commit();</span>
+<span class="x">    return '成立';</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<p>這段的關鍵有三個：</p>
+<ul>
+<li><strong><code>UPDATE</code> 會鎖住那一列，並且用最新的值判斷條件。</strong> 後到的請求會等前一個 commit，再用扣完的庫存重新判斷 <code>stock &gt;= ?</code>，不夠就一列都不改。</li>
+<li><strong>用受影響的列數決定結果。</strong> <code>rowCount()</code> 是 1 才算扣到；是 0 就是售完，不用再另外查一次庫存。</li>
+<li><strong><code>stock = stock - ?</code> 讓資料庫做減法。</strong> 不要在程式裡算好新數字再寫回去，那正是寫法 1 被覆蓋的原因。</li>
+</ul>
+<p>扣庫存和新增訂單放在同一個交易裡，新增訂單失敗時庫存會一起還原。</p>
+<h2>解法二：SELECT ... FOR UPDATE，需要多步判斷時用</h2>
+<p>如果下單前要先讀出資料做比較複雜的判斷，例如每人限購、會員等級、組合商品，一個 <code>WHERE</code> 寫不完，可以在交易裡用 <code>SELECT ... FOR UPDATE</code> 先鎖住那一列：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 寫法 4：交易裡用 SELECT ... FOR UPDATE 鎖住這一列，再判斷、再扣</span>
+<span class="x">function buy_v4(PDO $pdo, int $productId, string $buyer, int $qty, int $work): string {</span>
+<span class="x">    $pdo-&gt;beginTransaction();</span>
+<span class="x">    $sel = $pdo-&gt;prepare('SELECT stock FROM products WHERE id = ? FOR UPDATE');</span>
+<span class="x">    $sel-&gt;execute([$productId]);</span>
+<span class="x">    $stock = (int)$sel-&gt;fetchColumn();</span>
+<span class="x">    if ($stock &lt; $qty) { $pdo-&gt;rollBack(); return '已售完'; }</span>
+<span class="x">    usleep($work);                                   // 這段時間別人會在 FOR UPDATE 排隊</span>
+<span class="x">    $pdo-&gt;prepare('UPDATE products SET stock = stock - ? WHERE id = ?')</span>
+<span class="x">        -&gt;execute([$qty, $productId]);</span>
+<span class="x">    $pdo-&gt;prepare('INSERT INTO orders (product_id, buyer, qty) VALUES (?, ?, ?)')</span>
+<span class="x">        -&gt;execute([$productId, $buyer, $qty]);</span>
+<span class="x">    $pdo-&gt;commit();</span>
+<span class="x">    return '成立';</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<p>代價是：從 <code>FOR UPDATE</code> 到 <code>commit</code> 這段時間，其他要買同一件商品的人都在排隊。所以鎖住之後只做必要的判斷和寫入，<strong>不要在交易裡呼叫金流或其他外部服務</strong>。比較穩的流程是先扣庫存、建立「待付款」訂單並 commit，再去付款；付款失敗或逾時，再把庫存加回去。</p>
+<p>四種寫法用同一支並行測試，各跑 50 輪、每輪 20 個人搶 5 件：</p>
+<figure><img src="fig-2.png" alt="實際執行結果：先查再扣的兩種寫法 50 輪全部超賣，有一輪 20 張訂單、庫存還剩 4；條件式 UPDATE 與 FOR UPDATE 每輪都剛好 5 張" loading="lazy"><figcaption>實際執行結果：先查再扣的兩種寫法 50 輪全部超賣，有一輪 20 張訂單、庫存還剩 4；條件式 UPDATE 與 FOR UPDATE 每輪都剛好 5 張</figcaption></figure>
+<p>寫法 1 的第 1 輪最誇張：20 個人都買到了，庫存還顯示 4。每個人都讀到 5，各自寫回 4，最後一筆寫入蓋掉了前面所有人。</p>
+<h2>購物車一次扣多項：固定順序，避免死結</h2>
+<p>購物車一次結帳多項商品時，每一項都用條件式 UPDATE 扣，整張單放在同一個交易裡。這時候要注意順序：A 的購物車是「商品 1、商品 2」，B 的是「商品 2、商品 1」，兩人同時結帳，A 鎖住 1 在等 2，B 鎖住 2 在等 1，資料庫偵測到死結，會讓其中一個交易失敗（MariaDB／MySQL 的錯誤碼是 1213）。</p>
+<p>示範程式讓這兩張購物車同時結帳 10 輪，再改成「扣之前先依商品編號排序」跑 10 輪：</p>
+<div class="hl"><pre><span></span><code>$ php cart.php 0 10
+照購物車順序，10 輪、共 20 次結帳：成立 × 10　錯誤 1213 × 10　
+$ php cart.php 1 10
+依商品編號排序，10 輪、共 20 次結帳：成立 × 20　
+</code></pre></div>
+
+<p>照購物車順序扣，每一輪都有一個人結帳失敗；排序之後全部成立。改法只有一行 <code>ksort($items)</code>，讓所有交易用同樣的順序去鎖。死結還是可能因為其他原因發生，所以遇到 1213 時，整個交易重試一次也是常見的保險。</p>
+<p>選哪一種寫法，可以這樣判斷：</p>
+<figure><img src="fig-3.svg" alt="扣庫存寫法的選擇：能用一個 WHERE 判斷就用條件式 UPDATE" loading="lazy"><figcaption>扣庫存寫法的選擇：能用一個 WHERE 判斷就用條件式 UPDATE</figcaption></figure>
+<h2>其他框架與資料庫</h2>
+<p>用 Laravel 的話，查詢產生器的 <code>decrement()</code> 會回傳受影響的列數，可以照同樣的思路寫（本文環境沒有 Laravel，這段<strong>未實際執行</strong>）：</p>
+<div class="hl"><pre><span></span><code><span class="x">// Laravel 查詢產生器（未實際執行）</span>
+<span class="x">DB::transaction(function () use ($productId, $buyer, $qty) {</span>
+<span class="x">    $affected = DB::table('products')</span>
+<span class="x">        -&gt;where('id', $productId)</span>
+<span class="x">        -&gt;where('stock', '&gt;=', $qty)</span>
+<span class="x">        -&gt;decrement('stock', $qty);</span>
+<span class="x">    if ($affected !== 1) {</span>
+<span class="x">        throw new RuntimeException('已售完');      // 丟出例外，交易自動 rollback</span>
+<span class="x">    }</span>
+<span class="x">    DB::table('orders')-&gt;insert(['product_id' =&gt; $productId, 'buyer' =&gt; $buyer, 'qty' =&gt; $qty]);</span>
+<span class="x">});</span>
+</code></pre></div>
+
+<p>需要先鎖再判斷時，Laravel 對應的是 <code>lockForUpdate()</code>。SQL Server 的條件式 UPDATE 寫法相同，受影響列數用 <code>@@ROWCOUNT</code> 取得；先鎖再讀則常用 <code>WITH (UPDLOCK, ROWLOCK)</code>。這兩個也沒有在本文環境執行，使用前請在自己的測試環境用同樣的並行測試確認。</p>
+<p>如果你的系統已經用了<a href="https://hn83320589.github.io/wenda-studio/blog/inventory-ledger/">庫存流水帳</a>，扣庫存時一樣要先鎖住或條件式更新那個商品的餘額，再寫流水帳，道理相同。</p>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>超賣出在「查」和「扣」之間的空檔。</strong> 程式裡先查再判斷，空檔就存在；同時下單的人越多，越容易踩到。</li>
+<li><strong>只看庫存會被騙。</strong> 先查再扣的寫法，庫存常常不會變成負數，要拿訂單數和開賣前的庫存對。</li>
+<li><strong>交易不等於防超賣。</strong> 一般的 <code>SELECT</code> 不會鎖，要嘛把判斷放進 <code>UPDATE</code> 的 <code>WHERE</code>，要嘛用 <code>FOR UPDATE</code> 先鎖住。</li>
+<li><strong>鎖越短越好，順序要固定。</strong> 交易裡不呼叫外部服務，多項商品依同一個順序扣。</li>
+<li><strong>用並行測試驗收。</strong> 單人手動測永遠是對的，要讓很多個連線同時出手、跑很多輪，才知道真的擋住了。</li>
+</ul>
+<p>如果你的系統也出現過「訂單比貨多」或「庫存對不上」，問達工作室可以幫你找出所有扣庫存的地方、補上並行測試，再一起決定改成哪一種寫法。</p>
+<blockquote>
+<p>本文的四種下單寫法、並行測試程式、購物車死結測試（PHP 8.3.6）與資料表（MariaDB 10.11.14），都在 Ubuntu 24.04 沙盒上實際執行過，文中的輸出與實際輸出相同；結果圖是把終端機輸出重排成圖片，文字未更動。並行測試的程式碼是節錄，不是完整檔案；死結測試只列出執行結果。<code>innodb_snapshot_isolation</code> 開啟後的行為在同一環境實測過；MariaDB 11.6 之後的預設值取自 MariaDB 的問題單，沒有實測。Laravel、SQL Server 與 MySQL 8 的部分沒有實際執行。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
