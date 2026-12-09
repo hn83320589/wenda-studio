@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>匯出 3,000 筆訂單，筆數完全對，會計卻找到 61 張重複、61 張不見：分頁匯出別再用 OFFSET 往後翻｜問達工作室</title>
+<meta name="description" content="每晚分頁匯出訂單給會計，筆數和後台一模一樣，內容卻有重複也有遺漏。這篇用一個示範情境，說明 OFFSET 分頁的兩個坑：排序欄位有重複值時每一頁的排法可能不同，以及一邊翻頁一邊標記「已匯出」會整頁跳過；最後改成用「上一頁最後一筆」接著抓，並用三個數字驗收。文中 PHP 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:title" content="匯出 3,000 筆訂單，筆數完全對，會計卻找到 61 張重複、61 張不見：分頁匯出別再用 OFFSET 往後翻｜問達工作室">
+<meta property="og:description" content="每晚分頁匯出訂單給會計，筆數和後台一模一樣，內容卻有重複也有遺漏。這篇用一個示範情境，說明 OFFSET 分頁的兩個坑：排序欄位有重複值時每一頁的排法可能不同，以及一邊翻頁一邊標記「已匯出」會整頁跳過；最後改成用「上一頁最後一筆」接著抓，並用三個數字驗收。文中 PHP 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/offset-pagination-export/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>匯出 3,000 筆訂單，筆數完全對，會計卻找到 61 張重複、61 張不見：分頁匯出別再用 OFFSET 往後翻</h1>
+<div class="meta"><span>2026-12-09</span><span>資料庫</span></div>
+<p>會計早上傳來一句話：「昨天的訂單匯入後，金額合計比後台多了 2,151 元。」</p>
+<p>匯出檔有 3,000 筆，後台當天也是 3,000 筆，筆數完全一樣。把匯出檔依單號排序一看，有些單號出現兩次，有些單號整張找不到。重複的和漏掉的剛好一樣多，所以只比筆數的時候，誰都沒發現。</p>
+<p>匯出程式已經跑了很久，邏輯也很單純：照建立時間排序，一次抓 100 筆，抓完一頁換下一頁。這篇示範怎麼在測試環境把這個狀況重現出來、找出原因，再改成不會重複也不會漏的寫法。</p>
+<p>以下的系統名稱、分店、單號與時間都是虛構的示範情境。文中的 PHP 與 SQL 都在 Ubuntu 24.04、PHP 8.3.6、MariaDB 10.11.14 實際執行過，輸出與文中相同。</p>
+<h2>示範環境</h2>
+<p>一家有 8 間分店的零售店，分店 POS 每 10 分鐘把這段時間的訂單整批上傳到總部資料庫，同一批訂單的 <code>created_at</code> 都是上傳的時間。示範資料是一天 3,000 張訂單，每批大約 80 張：</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">order_no</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">branch</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w"> </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">amount</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>原本的匯出程式（節錄，示範資料表只有當天的訂單，所以省略日期條件）：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 原本的寫法：照建立時間排序，一頁一頁往後翻</span>
+<span class="x">for ($offset = 0; ; $offset += $pageSize) {</span>
+<span class="x">    $rows = $pdo-&gt;query("SELECT order_no, branch, created_at, amount FROM orders</span>
+<span class="x">                         ORDER BY created_at</span>
+<span class="x">                         LIMIT $pageSize OFFSET $offset")-&gt;fetchAll();</span>
+<span class="x">    if (!$rows) break;</span>
+<span class="x">    foreach ($rows as $r) fputcsv($out, $r);</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<h2>第一步：別只比筆數，比三個數字</h2>
+<p>筆數對得上，只代表「列數」一樣。要確認內容一樣，至少再比兩個數字：不重複的單號有幾張、金額合計是多少。下面這支小程式把匯出檔和資料庫各算一次：</p>
+<div class="hl"><pre><span></span><code><span class="cp">&lt;?php</span>
+<span class="c1">// 用法：php check.php export-offset.csv</span>
+<span class="c1">// 比對三個數字：筆數、不重複單號數、金額合計</span>
+<span class="nv">$pdo</span> <span class="o">=</span> <span class="k">new</span> <span class="nx">PDO</span><span class="p">(</span><span class="s1">'mysql:host=localhost;dbname=shop;charset=utf8mb4'</span><span class="p">,</span> <span class="s1">'root'</span><span class="p">,</span> <span class="s1">''</span><span class="p">);</span>
+<span class="nv">$db</span> <span class="o">=</span> <span class="nv">$pdo</span><span class="o">-&gt;</span><span class="na">query</span><span class="p">(</span><span class="s2">"SELECT COUNT(*) AS n, COUNT(DISTINCT order_no) AS d, SUM(amount) AS s</span>
+<span class="s2">                   FROM orders"</span><span class="p">)</span><span class="o">-&gt;</span><span class="na">fetch</span><span class="p">(</span><span class="nx">PDO</span><span class="o">::</span><span class="na">FETCH_ASSOC</span><span class="p">);</span>
+
+<span class="nv">$f</span> <span class="o">=</span> <span class="nb">fopen</span><span class="p">(</span><span class="nv">$argv</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="s1">'r'</span><span class="p">);</span>
+<span class="nb">fgetcsv</span><span class="p">(</span><span class="nv">$f</span><span class="p">);</span>
+<span class="nv">$seen</span> <span class="o">=</span> <span class="p">[];</span> <span class="nv">$n</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> <span class="nv">$sum</span> <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+<span class="k">while</span> <span class="p">((</span><span class="nv">$r</span> <span class="o">=</span> <span class="nb">fgetcsv</span><span class="p">(</span><span class="nv">$f</span><span class="p">))</span> <span class="o">!==</span> <span class="k">false</span><span class="p">)</span> <span class="p">{</span>
+    <span class="nv">$n</span><span class="o">++</span><span class="p">;</span> <span class="nv">$sum</span> <span class="o">+=</span> <span class="p">(</span><span class="nx">int</span><span class="p">)</span><span class="nv">$r</span><span class="p">[</span><span class="mi">3</span><span class="p">];</span>
+    <span class="nv">$seen</span><span class="p">[</span><span class="nv">$r</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span><span class="nv">$seen</span><span class="p">[</span><span class="nv">$r</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span> <span class="o">??</span> <span class="mi">0</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">;</span>
+<span class="p">}</span>
+<span class="nv">$dup</span> <span class="o">=</span> <span class="nb">array_keys</span><span class="p">(</span><span class="nb">array_filter</span><span class="p">(</span><span class="nv">$seen</span><span class="p">,</span> <span class="nx">fn</span><span class="p">(</span><span class="nv">$c</span><span class="p">)</span> <span class="o">=&gt;</span> <span class="nv">$c</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">));</span>
+<span class="nv">$all</span> <span class="o">=</span> <span class="nv">$pdo</span><span class="o">-&gt;</span><span class="na">query</span><span class="p">(</span><span class="s2">"SELECT order_no FROM orders"</span><span class="p">)</span><span class="o">-&gt;</span><span class="na">fetchAll</span><span class="p">(</span><span class="nx">PDO</span><span class="o">::</span><span class="na">FETCH_COLUMN</span><span class="p">);</span>
+<span class="nv">$missing</span> <span class="o">=</span> <span class="nb">array_values</span><span class="p">(</span><span class="nb">array_diff</span><span class="p">(</span><span class="nv">$all</span><span class="p">,</span> <span class="nb">array_keys</span><span class="p">(</span><span class="nv">$seen</span><span class="p">)));</span>
+
+<span class="c1">// 中文字在終端機佔兩格，用 mb_strwidth 算寬度再補空白</span>
+<span class="nv">$pad</span> <span class="o">=</span> <span class="nx">fn</span><span class="p">(</span><span class="nv">$s</span><span class="p">,</span> <span class="nv">$w</span><span class="p">)</span> <span class="o">=&gt;</span> <span class="nv">$s</span> <span class="o">.</span> <span class="nb">str_repeat</span><span class="p">(</span><span class="s1">' '</span><span class="p">,</span> <span class="nv">$w</span> <span class="o">-</span> <span class="nb">mb_strwidth</span><span class="p">(</span><span class="nv">$s</span><span class="p">));</span>
+<span class="k">echo</span> <span class="nv">$pad</span><span class="p">(</span><span class="s1">''</span><span class="p">,</span> <span class="mi">12</span><span class="p">),</span> <span class="nv">$pad</span><span class="p">(</span><span class="s1">'資料庫'</span><span class="p">,</span> <span class="mi">12</span><span class="p">),</span> <span class="s2">"匯出檔</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+<span class="k">echo</span> <span class="nv">$pad</span><span class="p">(</span><span class="s1">'筆數'</span><span class="p">,</span> <span class="mi">12</span><span class="p">),</span> <span class="nv">$pad</span><span class="p">(</span><span class="nb">number_format</span><span class="p">(</span><span class="nv">$db</span><span class="p">[</span><span class="s1">'n'</span><span class="p">]),</span> <span class="mi">12</span><span class="p">),</span> <span class="nb">number_format</span><span class="p">(</span><span class="nv">$n</span><span class="p">),</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+<span class="k">echo</span> <span class="nv">$pad</span><span class="p">(</span><span class="s1">'不重複單號'</span><span class="p">,</span> <span class="mi">12</span><span class="p">),</span> <span class="nv">$pad</span><span class="p">(</span><span class="nb">number_format</span><span class="p">(</span><span class="nv">$db</span><span class="p">[</span><span class="s1">'d'</span><span class="p">]),</span> <span class="mi">12</span><span class="p">),</span> <span class="nb">number_format</span><span class="p">(</span><span class="nb">count</span><span class="p">(</span><span class="nv">$seen</span><span class="p">)),</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+<span class="k">echo</span> <span class="nv">$pad</span><span class="p">(</span><span class="s1">'金額合計'</span><span class="p">,</span> <span class="mi">12</span><span class="p">),</span> <span class="nv">$pad</span><span class="p">(</span><span class="nb">number_format</span><span class="p">(</span><span class="nv">$db</span><span class="p">[</span><span class="s1">'s'</span><span class="p">]),</span> <span class="mi">12</span><span class="p">),</span> <span class="nb">number_format</span><span class="p">(</span><span class="nv">$sum</span><span class="p">),</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+<span class="k">echo</span> <span class="s1">'重複 '</span><span class="p">,</span> <span class="nb">number_format</span><span class="p">(</span><span class="nb">count</span><span class="p">(</span><span class="nv">$dup</span><span class="p">)),</span> <span class="s1">' 張'</span><span class="p">,</span> <span class="nv">$dup</span> <span class="o">?</span> <span class="s1">'，例如 '</span> <span class="o">.</span> <span class="nb">implode</span><span class="p">(</span><span class="s1">', '</span><span class="p">,</span> <span class="nb">array_slice</span><span class="p">(</span><span class="nv">$dup</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span> <span class="o">:</span> <span class="s1">''</span><span class="p">,</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+<span class="k">echo</span> <span class="s1">'漏掉 '</span><span class="p">,</span> <span class="nb">number_format</span><span class="p">(</span><span class="nb">count</span><span class="p">(</span><span class="nv">$missing</span><span class="p">)),</span> <span class="s1">' 張'</span><span class="p">,</span> <span class="nv">$missing</span> <span class="o">?</span> <span class="s1">'，例如 '</span> <span class="o">.</span> <span class="nb">implode</span><span class="p">(</span><span class="s1">', '</span><span class="p">,</span> <span class="nb">array_slice</span><span class="p">(</span><span class="nv">$missing</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span> <span class="o">:</span> <span class="s1">''</span><span class="p">,</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+</code></pre></div>
+
+<figure><img src="fig-1.png" alt="實際執行結果：筆數一樣是 3,000，不重複單號只有 2,939，重複 61 張、漏掉 61 張" loading="lazy"><figcaption>實際執行結果：筆數一樣是 3,000，不重複單號只有 2,939，重複 61 張、漏掉 61 張</figcaption></figure>
+<p>金額合計這次有差，是因為重複和漏掉的訂單金額剛好不同；如果剛好接近，金額也可能看不出來。所以三個數字要一起看，<strong>不重複單號數</strong>是最直接的那一個。</p>
+<h2>第二步：重複的單號集中在哪裡</h2>
+<p>把重複的單號依建立時間和出現的頁數分組（每頁 100 筆）：</p>
+<div class="hl"><pre><span></span><code>2026-12-01 09:10:00  第 1、2 頁  21 張
+2026-12-01 09:20:00  第 2、3 頁  39 張
+2026-12-01 09:30:00  第 3、4 頁  1 張
+</code></pre></div>
+
+<p>規律很清楚：</p>
+<ul>
+<li>重複的訂單都落在<strong>兩頁的交界</strong>，而且是同一批上傳、<code>created_at</code> 完全相同的訂單。</li>
+<li>只有前 4 頁出事，後面 26 頁都正常。</li>
+</ul>
+<h2>原因一：排序欄位有重複值，每一頁的排法可能不一樣</h2>
+<p><code>ORDER BY created_at</code> 只保證時間早的在前面。同一秒的 80 張訂單誰先誰後，資料庫沒有義務每次都排一樣。MySQL 官方文件在 LIMIT 最佳化的章節寫得很直接：多筆資料的 ORDER BY 欄位值相同時，伺服器可以用任何順序回傳，而且可能依執行計畫不同而不同。</p>
+<p>OFFSET 分頁的每一頁都是一個<strong>獨立的查詢</strong>。第 1 頁取前 100 筆，第 2 頁跳過 100 筆再取 100 筆；如果兩次查詢對同一批訂單排出不同的先後，交界那一批就會有人被取兩次、有人一次都沒被取到。</p>
+<p>在 MariaDB 可以用 <code>ANALYZE FORMAT=JSON</code> 看每一頁實際的排序方式：</p>
+<div class="hl"><pre><span></span><code><span class="k">for</span><span class="w"> </span>off<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="m">0</span><span class="w"> </span><span class="m">100</span><span class="w"> </span><span class="m">200</span><span class="w"> </span><span class="m">300</span><span class="w"> </span><span class="m">400</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span><span class="nb">printf</span><span class="w"> </span><span class="s2">"OFFSET %-4s "</span><span class="w"> </span><span class="nv">$off</span>
+<span class="w">  </span>mariadb<span class="w"> </span>shop<span class="w"> </span>-e<span class="w"> </span><span class="s2">"ANALYZE FORMAT=JSON</span>
+<span class="s2">    SELECT order_no, branch, created_at, amount FROM orders</span>
+<span class="s2">    ORDER BY created_at LIMIT 100 OFFSET </span><span class="nv">$off</span><span class="s2">\G"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-o<span class="w"> </span><span class="s1">'"r_used_priority_queue": [a-z]*'</span>
+<span class="k">done</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>OFFSET 0    "r_used_priority_queue": true
+OFFSET 100  "r_used_priority_queue": true
+OFFSET 200  "r_used_priority_queue": true
+OFFSET 300  "r_used_priority_queue": false
+OFFSET 400  "r_used_priority_queue": false
+</code></pre></div>
+
+<p>在這個環境，前 3 頁要的筆數少（前 100、200、300 筆），資料庫用 priority queue 只挑出需要的筆數；第 4 頁開始改成整批排序。從結果看，挑的筆數不同、做法不同，同一秒訂單的先後也跟著不同，所以第 1～4 頁的交界出事；第 4 頁以後每頁都整批排序、排法一致，交界剛好對得上。</p>
+<figure><img src="fig-2.svg" alt="同一批 80 張訂單建立時間相同，第 1 頁和第 2 頁各自排序，挑到的不是同一批" loading="lazy"><figcaption>同一批 80 張訂單建立時間相同，第 1 頁和第 2 頁各自排序，挑到的不是同一批</figcaption></figure>
+<p>這也是它難抓的原因：頁大小、資料量、有沒有索引，都會影響執行計畫。測試機資料少、整批排序，可能永遠重現不出來；正式機資料一多，換了排法就出現。</p>
+<p>修法是讓排序<strong>沒有平手</strong>：在最後加上一個唯一的欄位，通常就是主鍵。</p>
+<div class="hl"><pre><span></span><code><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">created_at</span><span class="p">,</span><span class="w"> </span><span class="n">id</span>
+</code></pre></div>
+
+<p>改完重跑同一支檢查程式，3,000 筆、不重複單號 3,000、金額合計 1,645,200，三個數字都對上了（結果見文末對照圖的第二列）。</p>
+<h2>原因二：一邊翻頁、一邊標記「已匯出」</h2>
+<p>故事還沒完。示範情境裡，後來有人想讓匯出可以「續跑」：加一個 <code>exported</code> 欄位，只抓還沒匯出的，每頁寫完就標記。排序也記得加上 <code>id</code> 了：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 改版後的寫法：只抓還沒匯出的，每頁寫完就標記</span>
+<span class="x">for ($offset = 0; ; $offset += $pageSize) {</span>
+<span class="x">    $rows = $pdo-&gt;query("SELECT id, order_no, branch, created_at, amount FROM orders</span>
+<span class="x">                         WHERE exported = 0</span>
+<span class="x">                         ORDER BY created_at, id</span>
+<span class="x">                         LIMIT $pageSize OFFSET $offset")-&gt;fetchAll();</span>
+<span class="x">    if (!$rows) break;</span>
+<span class="x">    foreach ($rows as $r) { $id = array_shift($r); fputcsv($out, $r); }</span>
+<span class="x">    $ids = implode(',', array_column($rows, 'id'));</span>
+<span class="x">    $pdo-&gt;exec("UPDATE orders SET exported = 1 WHERE id IN ($ids)");</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<p>跑完只匯出 1,500 筆，剛好一半，漏掉的第一張是 S000101。</p>
+<p>問題在 <code>WHERE exported = 0</code> 和 OFFSET 一起用：第 1 頁標記完，「還沒匯出」的清單就少了 100 筆、整串往前移；第 2 頁卻還是跳過 100 筆，跳過的正是原本的第 101～200 筆。每翻一頁就漏一頁。</p>
+<figure><img src="fig-3.svg" alt="每標記一頁，符合條件的資料就往前移 100 筆，OFFSET 卻繼續往後跳" loading="lazy"><figcaption>每標記一頁，符合條件的資料就往前移 100 筆，OFFSET 卻繼續往後跳</figcaption></figure>
+<p>同樣的事也會發生在「匯出途中有新資料插進前面」或「有資料被刪掉」的時候，只是表現成重複或漏掉幾筆，更難發現。</p>
+<h2>修正：記住上一頁最後一筆，從它後面接著抓</h2>
+<p>不要用「跳過幾筆」，改用「上一頁最後一筆是誰」來決定下一頁從哪裡開始。這種寫法常被叫做 keyset 分頁：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 修正後：排序加上唯一的 id，下一頁從「上一頁最後一筆之後」開始</span>
+<span class="x">$stmt = $pdo-&gt;prepare("SELECT id, order_no, branch, created_at, amount FROM orders</span>
+<span class="x">                       WHERE exported = 0</span>
+<span class="x">                         AND (created_at &gt; :t OR (created_at = :t2 AND id &gt; :id))</span>
+<span class="x">                       ORDER BY created_at, id</span>
+<span class="x">                       LIMIT $pageSize");</span>
+<span class="x">$lastTime = '1000-01-01 00:00:00';</span>
+<span class="x">$lastId = 0;</span>
+<span class="x">while (true) {</span>
+<span class="x">    $stmt-&gt;execute([':t' =&gt; $lastTime, ':t2' =&gt; $lastTime, ':id' =&gt; $lastId]);</span>
+<span class="x">    $rows = $stmt-&gt;fetchAll();</span>
+<span class="x">    if (!$rows) break;</span>
+<span class="x">    foreach ($rows as $r) { $id = array_shift($r); fputcsv($out, $r); }</span>
+<span class="x">    $ids = implode(',', array_column($rows, 'id'));</span>
+<span class="x">    $pdo-&gt;exec("UPDATE orders SET exported = 1 WHERE id IN ($ids)");</span>
+<span class="x">    $last = end($rows);</span>
+<span class="x">    $lastTime = $last['created_at'];</span>
+<span class="x">    $lastId = $last['id'];</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<p>幾個重點：</p>
+<ul>
+<li>排序和條件用的是同一組欄位 <code>(created_at, id)</code>，而且這組欄位不會重複，下一頁的起點是明確的一筆資料。</li>
+<li>標記 <code>exported</code> 不會影響下一頁，因為下一頁看的是「比上一筆大」，不是「跳過幾筆」。</li>
+<li>這裡保留 <code>exported</code> 是有原因的：如果某間分店的 POS 晚了一小時才上傳，而且帶的是原本的時間，這批訂單的排序位置會落在游標<strong>之前</strong>，這一輪抓不到，但它們還是 <code>exported = 0</code>，下一次匯出會補上。這一點是依寫法推論，本文沒有實際模擬晚到的資料。</li>
+<li>資料量大時，可以替 <code>(created_at, id)</code> 建索引，讓每一頁都能直接從起點往後讀。本文只有 3,000 筆，沒有測量效能差異。</li>
+</ul>
+<p>四種寫法用同一支檢查程式驗收：</p>
+<figure><img src="fig-4.png" alt="實際執行結果：原本的寫法重複與漏掉各 61 張；加上 id 後正確；再加上邊翻頁邊標記只剩一半；改成 keyset 分頁後三個數字全部對上" loading="lazy"><figcaption>實際執行結果：原本的寫法重複與漏掉各 61 張；加上 id 後正確；再加上邊翻頁邊標記只剩一半；改成 keyset 分頁後三個數字全部對上</figcaption></figure>
+<h2>用框架的話</h2>
+<p>Laravel 的 <code>chunk()</code> 也是用 OFFSET 分頁。官方文件提醒：如果一邊分批讀、一邊更新會影響查詢條件的欄位，結果可能出乎預期，這種情況要改用 <code>chunkById()</code>，它會依主鍵「比上一批最後一筆大」來取下一批。寫起來大概是這樣（本文環境沒有 Laravel，這段<strong>未實際執行</strong>）：</p>
+<div class="hl"><pre><span></span><code><span class="x">// Laravel 查詢產生器（未實際執行）</span>
+<span class="x">DB::table('orders')-&gt;where('exported', 0)</span>
+<span class="x">    -&gt;chunkById(100, function ($orders) {</span>
+<span class="x">        // 寫入匯出檔……</span>
+<span class="x">        DB::table('orders')-&gt;whereIn('id', $orders-&gt;pluck('id'))-&gt;update(['exported' =&gt; 1]);</span>
+<span class="x">    });</span>
+</code></pre></div>
+
+<p>要注意 <code>chunkById()</code> 是照 <code>id</code> 排，不是照建立時間。如果匯出檔一定要依時間排序，就照上面的寫法自己帶 <code>(created_at, id)</code>。SQL Server 的官方文件也寫明：用 <code>OFFSET ... FETCH</code> 分頁要得到穩定的結果，翻頁期間資料不能變動，ORDER BY 也要包含保證唯一的欄位或欄位組合。keyset 寫法在 SQL Server 也一樣適用；這部分沒有在本文環境執行。</p>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>筆數對不代表資料對。</strong> 匯出、搬資料、同步之後，至少比筆數、不重複鍵值數、金額合計三個數字。</li>
+<li><strong>ORDER BY 要能唯一決定順序。</strong> 排序欄位會重複（時間、日期、狀態），最後一律補上主鍵。</li>
+<li><strong>OFFSET 只適合「看」，不適合「搬」。</strong> 畫面上的分頁偶爾差一筆，使用者重新整理就好；匯出和批次一筆都不能錯。</li>
+<li><strong>一邊讀一邊改條件欄位，就別用 OFFSET。</strong> 改用「上一頁最後一筆」接著抓。</li>
+<li><strong>跑過不代表沒問題。</strong> 這個錯跟執行計畫有關，換頁大小、資料量變多都可能讓它突然出現，所以驗收要靠比對，不要靠「之前都正常」。</li>
+</ul>
+<p>如果你的系統也有「匯出筆數對、對帳卻對不上」的情況，問達工作室可以幫你找出是哪一段分頁或同步出了錯，補上對帳檢查，再把匯出改成重跑幾次都一樣的寫法。</p>
+<blockquote>
+<p>本文的資料表與示範資料（MariaDB 10.11.14）、四種匯出寫法、檢查程式與 <code>ANALYZE</code> 查詢（PHP 8.3.6），都在 Ubuntu 24.04 沙盒上實際執行過，文中的輸出與實際輸出相同；兩張結果圖是把終端機輸出重排成圖片，數字未更動。匯出程式是節錄，不是完整檔案；分組重複單號的程式只列出執行結果。哪幾頁使用 priority queue 是這個環境的觀察，換版本、資料量或設定可能不同。晚到資料的處理是依寫法推論，沒有實際模擬。Laravel、SQL Server 的部分沒有實際執行。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
