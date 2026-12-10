@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>貨態同步跑到一半，開始出現 Cannot assign requested address，隔天重跑又正常：每查一筆就 new 一個 HttpClient 的代價｜問達工作室</title>
+<meta name="description" content="串接外部 API 的程式，平常好好的，量一大就連不上，重跑又正常。這篇用一個示範情境重現問題：每次 new 一個 HttpClient 用完就 Dispose，會留下一大堆 TIME_WAIT 連線把埠號用光；改成共用之後，還要設定連線壽命，才跟得上對方換主機。文中 C# 都實際執行過。">
+<meta property="og:title" content="貨態同步跑到一半，開始出現 Cannot assign requested address，隔天重跑又正常：每查一筆就 new 一個 HttpClient 的代價｜問達工作室">
+<meta property="og:description" content="串接外部 API 的程式，平常好好的，量一大就連不上，重跑又正常。這篇用一個示範情境重現問題：每次 new 一個 HttpClient 用完就 Dispose，會留下一大堆 TIME_WAIT 連線把埠號用光；改成共用之後，還要設定連線壽命，才跟得上對方換主機。文中 C# 都實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/httpclient-socket-exhaustion/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>貨態同步跑到一半，開始出現 Cannot assign requested address，隔天重跑又正常：每查一筆就 new 一個 HttpClient 的代價</h1>
+<div class="meta"><span>2026-12-10</span><span>接手舊系統</span></div>
+<p>早上打開後台，前一晚的貨態同步紀錄有一大片紅字：</p>
+<div class="hl"><pre><span></span><code>HttpRequestException: Cannot assign requested address (api.logistics.test:5080)
+</code></pre></div>
+
+<p>前面幾萬筆都成功，後面開始一筆接一筆失敗。物流商說他們的 API 整晚都正常。早上手動按一次重跑，全部成功。</p>
+<p>這套後台是接手來的。每天晚上，它會把「還沒送達」的貨件拿去向物流商查一次貨態。平常一晚幾千筆，從來沒出過事；這次檔期過後，未送達的貨件變成好幾萬筆，加上前一陣子有人把同步改成平行查詢、想讓它跑快一點，問題就冒出來了。</p>
+<p>這種「量一大就壞、重跑又好」的錯誤，很容易被當成對方主機不穩，加個重試就結案。這篇示範怎麼確認問題其實在自己這一端，以及修好之後還要注意的第二個坑。</p>
+<p>以下的系統、物流商、網址、筆數與錯誤時間都是虛構的示範情境。文中的 C# 程式都在 Ubuntu 24.04、.NET SDK 8.0.134 實際執行過，輸出與文中相同。</p>
+<h2>先看錯誤訊息在說什麼</h2>
+<p><code>Cannot assign requested address</code> 是 Linux 回給程式的錯誤（<code>EADDRNOTAVAIL</code>），意思是：<strong>要開一條新連線時，本機找不到可用的來源埠號。</strong> 錯誤發生在連線建立之前，請求根本沒送出去，所以物流商那邊的紀錄當然一切正常。</p>
+<p>每條 TCP 連線都要占用一個本機的來源埠號。Linux 預設可用的範圍是 32768 到 60999，大約兩萬八千個。照理說，同時開著的連線不可能有這麼多，那埠號是被誰占走的？</p>
+<p>答案是 <code>TIME_WAIT</code>。TCP 連線關閉時，<strong>先關閉的那一方</strong>要讓這個連線在 <code>TIME_WAIT</code> 狀態停留一段時間（Linux 是 60 秒），確保網路上殘留的封包不會被誤認成下一條連線的資料。停留期間，這個埠號不能拿來連同一個目的地。</p>
+<p>所以，如果程式每查一筆就開一條新連線、用完就關掉，每一筆都會留下一個 60 秒的 <code>TIME_WAIT</code>。查得夠快、夠多，埠號就會被用光；停下來等一分鐘，它們自然消失，重跑又正常。和這次的症狀完全吻合。</p>
+<h2>在沙盒裡重現：1,000 筆之後全部失敗</h2>
+<p>先用一支示範程式重現。示範的物流 API 是本機的 ASP.NET Core 小程式，用 <code>/etc/hosts</code> 把 <code>api.logistics.test</code> 指到 <code>127.0.0.2</code>。</p>
+<p>接手的程式是這樣寫的：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 舊程式：每次查詢都建立一個 HttpClient、用完就 Dispose</span>
+<span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">TrackingOld</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="n">Task</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">GetStatusAsync</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">baseUrl</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">no</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">using</span><span class="w"> </span><span class="nn">var</span><span class="w"> </span><span class="n">client</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">HttpClient</span><span class="p">();</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">client</span><span class="p">.</span><span class="n">GetStringAsync</span><span class="p">(</span><span class="s">$"{baseUrl}/track/{no}"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>看起來很規矩：<code>HttpClient</code> 實作了 <code>IDisposable</code>，用 <code>using</code> 包起來、用完就釋放，是很多人學 C# 時養成的好習慣。問題就出在這個「好習慣」：<code>Dispose</code> 會把底下的連線一起關掉，而且是我們這一端先關，<code>TIME_WAIT</code> 就留在我們的主機上。</p>
+<p>測試的主程式依序查 3,000 筆，失敗時印出前三筆的錯誤（以下為節錄）：</p>
+<div class="hl"><pre><span></span><code><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="n">count</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">try</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">no</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">$"T{i:D6}"</span><span class="p">;</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">json</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">mode</span><span class="w"> </span><span class="k">switch</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="s">"old"</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">TrackingOld</span><span class="p">.</span><span class="n">GetStatusAsync</span><span class="p">(</span><span class="n">baseUrl</span><span class="p">,</span><span class="w"> </span><span class="n">no</span><span class="p">),</span>
+<span class="w">            </span><span class="s">"shared"</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">TrackingShared</span><span class="p">.</span><span class="n">GetStatusAsync</span><span class="p">(</span><span class="n">baseUrl</span><span class="p">,</span><span class="w"> </span><span class="n">no</span><span class="p">),</span>
+<span class="w">            </span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">TrackingFinal</span><span class="p">.</span><span class="n">GetStatusAsync</span><span class="p">(</span><span class="n">baseUrl</span><span class="p">,</span><span class="w"> </span><span class="n">no</span><span class="p">),</span>
+<span class="w">        </span><span class="p">};</span>
+<span class="w">        </span><span class="n">ok</span><span class="o">++</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">fail</span><span class="o">++</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">fail</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">3</span><span class="p">)</span><span class="w"> </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"第 {i} 筆失敗：{ex.GetType().Name}: {ex.Message}"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"{mode}：{count} 筆，成功 {ok}、失敗 {fail}，耗時 {sw.Elapsed.TotalSeconds:F1} 秒"</span><span class="p">);</span>
+</code></pre></div>
+
+<p>要在沙盒裡重現幾萬筆的情況太花時間，所以先把可用的埠號縮小到 1,000 個（50000 到 50999）；另外，Linux 對本機（loopback）連線預設允許重用 <code>TIME_WAIT</code> 的埠號，示範的 API 剛好在本機，所以也把這個重用關掉，讓行為接近連到外部主機的情況：</p>
+<div class="hl"><pre><span></span><code>$ sysctl -w net.ipv4.ip_local_port_range="50000 50999"
+$ sysctl -w net.ipv4.tcp_tw_reuse=0
+</code></pre></div>
+
+<p>然後執行舊程式，再用 <code>ss</code> 依目的地統計 <code>TIME_WAIT</code>：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：可用埠號只有 1,000 個時，第 1,001 筆開始全部失敗；1,000 個 TIME_WAIT 全部指向同一個目的地" loading="lazy"><figcaption>實際執行結果：可用埠號只有 1,000 個時，第 1,001 筆開始全部失敗；1,000 個 TIME_WAIT 全部指向同一個目的地</figcaption></figure>
+<p>（第 1002、1003 筆的錯誤訊息和第 1001 筆相同，圖中以「同上」表示；錯誤訊息與 <code>ss</code> 指令因為太長，在圖中換行。）</p>
+<p>剛好 1,000 筆成功，第 1,001 筆開始全部失敗，留下 1,000 個 <code>TIME_WAIT</code>，全部指向物流 API。過了 30 多秒再看，還是 1,000 個；過了一分多鐘再看，變成 0 個，這時再跑 500 筆，全部成功。這就是「隔天重跑又正常」的原因：不需要重開任何東西，只要等它們過期。</p>
+<p>在正式主機上，可用埠號是兩萬八千個左右，不是 1,000 個。粗略估算，要對<strong>同一個目的地</strong>每秒開超過 470 條新連線（28,232 ÷ 60），才會在 60 秒內把埠號用完。依序一筆一筆查，加上網路延遲，通常到不了這個速度；改成平行查詢之後就很有可能，這也是為什麼這個問題在「改成平行」之後才出現。這個數字只是估算，實際門檻還會受作業系統設定與其他連線影響；Windows 的預設值也不一樣，本文沒有在 Windows 上執行。</p>
+<h2>現場怎麼確認是這個問題</h2>
+<p>遇到類似症狀，不用先讀程式，兩個指令就能確認方向：</p>
+<ol>
+<li><strong>在出錯的主機上數 <code>TIME_WAIT</code>，並依目的地分組</strong>（上圖的 <code>ss</code> 指令）。如果某一個目的地有成千上萬個，幾乎可以確定是「每次開新連線、用完就關」。</li>
+<li><strong>在程式碼裡找出所有 <code>new HttpClient(</code></strong>，看它放在哪裡。</li>
+</ol>
+<p>第二步用 <code>grep</code> 就夠了。下面是在一個示範專案裡執行的結果：</p>
+<div class="hl"><pre><span></span><code>$ grep -rn --include="*.cs" "new HttpClient(" .
+./Jobs/ExchangeRateJob.cs:3:    private static readonly HttpClient Http = new HttpClient();
+./Services/LogisticsService.cs:5:        using (var client = new HttpClient())
+./Services/SmsService.cs:5:        var client = new HttpClient();
+</code></pre></div>
+
+<p>三個結果，三種情況：</p>
+<ul>
+<li><code>ExchangeRateJob</code> 放在 <code>static readonly</code> 欄位，整個程式只建一次，這是對的。</li>
+<li><code>LogisticsService</code> 在方法裡建立、用 <code>using</code> 包起來，就是本文的問題寫法。</li>
+<li><code>SmsService</code> 在方法裡建立、<strong>沒有</strong> Dispose。這種寫法不會立刻留下 <code>TIME_WAIT</code>，但一樣是每次開一條新連線，而且連線會一直開著。實際用示範程式這樣查 500 筆，查完後去看，有 500 條連線還開在 <code>ESTABLISHED</code> 狀態，各占一個埠號；程式結束後，這 500 條才關掉、變成 <code>TIME_WAIT</code>。</li>
+</ul>
+<p>搜尋結果只要出現「在方法裡 new」，不管有沒有 Dispose，都值得改。</p>
+<h2>修正一：整個程式共用一個 HttpClient</h2>
+<p><code>HttpClient</code> 本身就是設計來重複使用的：它內部有連線池，同一個目的地的連線用完會留著給下一個請求，而且可以同時被多個執行緒使用。所以修正方式是<strong>只建立一次</strong>：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 修正一：整個程式共用同一個 HttpClient</span>
+<span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">TrackingShared</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">static</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">HttpClient</span><span class="w"> </span><span class="n">client</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">HttpClient</span><span class="p">();</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">Task</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">GetStatusAsync</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">baseUrl</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">no</span><span class="p">)</span>
+<span class="w">        </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">client</span><span class="p">.</span><span class="n">GetStringAsync</span><span class="p">(</span><span class="s">$"{baseUrl}/track/{no}"</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>兩種寫法的差別：</p>
+<figure><img src="fig-2.svg" alt="每次 new：每一筆都要建立連線、用完由我方關閉，留下 60 秒的 TIME_WAIT；共用：連線留在連線池裡，下一筆直接沿用" loading="lazy"><figcaption>每次 new：每一筆都要建立連線、用完由我方關閉，留下 60 秒的 TIME_WAIT；共用：連線留在連線池裡，下一筆直接沿用</figcaption></figure>
+<p>同樣在只有 1,000 個埠號的沙盒裡跑 3,000 筆：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run -- shared 3000
+shared：3000 筆，成功 3000、失敗 0，耗時 0.5 秒
+$ ss -tan state time-wait '( dport = :5080 )' | tail -n +2 | wc -l
+1
+</code></pre></div>
+
+<p>3,000 筆全部成功，只留下 1 個 <code>TIME_WAIT</code>：整個過程只用了一條連線，程式結束時關掉它。耗時從 1.8 秒變成 0.5 秒，不過這是本機連線的數字；連到外部主機、而且是 HTTPS 時，每條新連線都要多做一次 TCP 與 TLS 握手，省下來的時間通常更明顯，實際差多少要看網路狀況，本文沒有量測。</p>
+<h2>修正二：共用之後，對方換主機你卻還連舊的</h2>
+<p>改成共用、部署上線，同步再也沒出錯。過了一陣子，物流商通知：API 要搬到新主機，網址不變，DNS 會在某天改指到新的 IP，舊主機保留一週後關閉。</p>
+<p>DNS 改完的隔天，物流商說新主機上看不到我們的查詢，全部還打在舊主機上。原因是：<strong>共用的 <code>HttpClient</code> 只有在建立新連線時才會查 DNS。</strong> 連線一直有人用、一直沒斷，就會一直連在舊的 IP 上。如果沒人發現，一週後舊主機關閉，同步又會開始失敗。</p>
+<p>這也可以在沙盒裡重現：準備兩台示範 API（舊主機 A 在 <code>127.0.0.2</code>，新主機 B 在 <code>127.0.0.3</code>），程式每秒查一次，在第 5.5 秒把 <code>/etc/hosts</code> 改指到新主機。</p>
+<p><code>.NET</code> 的做法是用 <code>SocketsHttpHandler</code> 設定 <code>PooledConnectionLifetime</code>：連線最多使用多久，時間到了就不再沿用，下一個請求重新建立連線，也就會重新查 DNS。示範用 10 秒，方便觀察：</p>
+<div class="hl"><pre><span></span><code><span class="kt">var</span><span class="w"> </span><span class="n">client</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">fixedLifetime</span>
+<span class="w">    </span><span class="o">?</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">HttpClient</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">SocketsHttpHandler</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">PooledConnectionLifetime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span><span class="w"> </span><span class="p">})</span>
+<span class="w">    </span><span class="p">:</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">HttpClient</span><span class="p">();</span>
+</code></pre></div>
+
+<figure><img src="fig-3.png" alt="實際執行結果（節錄）：預設設定在 DNS 改指之後，20 秒內每一次都還連到舊主機；設定連線最多用 10 秒之後，第 10 秒起換到新主機" loading="lazy"><figcaption>實際執行結果（節錄）：預設設定在 DNS 改指之後，20 秒內每一次都還連到舊主機；設定連線最多用 10 秒之後，第 10 秒起換到新主機</figcaption></figure>
+<p>（每秒一筆、共 20 筆，圖中只列出部分時間點；未列出的時間點，結果與前後相同。）</p>
+<p>右邊在 10.1 秒換到新主機：第一條連線在 0.1 秒左右建立，用滿 10 秒後被淘汰，下一個請求重新查 DNS。左邊在整整 20 秒的示範裡，一次都沒有換過去。</p>
+<p>正式環境不需要設成 10 秒。Microsoft 官方文件的範例用 15 分鐘，並建議依「對方的 DNS 可能多久變更一次」來決定。15 分鐘換一次連線，多出來的握手成本幾乎可以忽略，又能確保搬家後最多 15 分鐘就跟上。</p>
+<p>最後採用的寫法，順便把逾時設短一點（<code>HttpClient</code> 預設的逾時是 100 秒，物流 API 卡住時，每一筆都要等很久才失敗）：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 修正二：共用，而且連線最多用 15 分鐘就換新，讓 DNS 變更跟得上</span>
+<span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">TrackingFinal</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">static</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">HttpClient</span><span class="w"> </span><span class="n">client</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">HttpClient</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">SocketsHttpHandler</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">PooledConnectionLifetime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromMinutes</span><span class="p">(</span><span class="mi">15</span><span class="p">),</span>
+<span class="w">    </span><span class="p">})</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">Timeout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">10</span><span class="p">),</span>
+<span class="w">    </span><span class="p">};</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">Task</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">GetStatusAsync</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">baseUrl</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">no</span><span class="p">)</span>
+<span class="w">        </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">client</span><span class="p">.</span><span class="n">GetStringAsync</span><span class="p">(</span><span class="s">$"{baseUrl}/track/{no}"</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>在同樣只有 1,000 個埠號的沙盒裡跑 3,000 筆，結果和修正一相同：</p>
+<div class="hl"><pre><span></span><code>$ dotnet run -- final 3000
+final：3000 筆，成功 3000、失敗 0，耗時 0.5 秒
+</code></pre></div>
+
+<h2>如果是 ASP.NET Core 專案</h2>
+<p>ASP.NET Core 專案可以交給內建的 <code>IHttpClientFactory</code> 管理連線，不用自己寫 <code>static</code> 欄位。下面是一個「具型別的用戶端」（typed client）寫法：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// ASP.NET Core 專案：交給 IHttpClientFactory 管理連線</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">builder</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">WebApplication</span><span class="p">.</span><span class="n">CreateBuilder</span><span class="p">(</span><span class="n">args</span><span class="p">);</span>
+<span class="n">builder</span><span class="p">.</span><span class="n">Logging</span><span class="p">.</span><span class="n">ClearProviders</span><span class="p">();</span>
+<span class="n">builder</span><span class="p">.</span><span class="n">Services</span><span class="p">.</span><span class="n">AddHttpClient</span><span class="o">&lt;</span><span class="n">LogisticsClient</span><span class="o">&gt;</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="n">c</span><span class="p">.</span><span class="n">BaseAddress</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Uri</span><span class="p">(</span><span class="s">"http://api.logistics.test:5080"</span><span class="p">);</span>
+<span class="w">    </span><span class="n">c</span><span class="p">.</span><span class="n">Timeout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">10</span><span class="p">);</span>
+<span class="p">});</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">app</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">builder</span><span class="p">.</span><span class="n">Build</span><span class="p">();</span>
+<span class="n">app</span><span class="p">.</span><span class="n">MapGet</span><span class="p">(</span><span class="s">"/shipments/{no}"</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">no</span><span class="p">,</span><span class="w"> </span><span class="n">LogisticsClient</span><span class="w"> </span><span class="n">api</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">api</span><span class="p">.</span><span class="n">GetStatusAsync</span><span class="p">(</span><span class="n">no</span><span class="p">));</span>
+<span class="n">app</span><span class="p">.</span><span class="n">Run</span><span class="p">();</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">LogisticsClient</span><span class="p">(</span><span class="n">HttpClient</span><span class="w"> </span><span class="n">http</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">Task</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">GetStatusAsync</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">no</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">http</span><span class="p">.</span><span class="n">GetStringAsync</span><span class="p">(</span><span class="s">$"/track/{no}"</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>這段程式在沙盒裡實際執行過：透過它查了 201 筆，連到物流 API 的連線始終只有 1 條。依官方文件，<code>IHttpClientFactory</code> 預設每 2 分鐘輪替一次底層的連線處理器，DNS 變更也會被跟上；這個輪替行為本文沒有另外驗證。官方文件也提醒，<code>LogisticsClient</code> 這類 typed client 不要放進 singleton 的服務裡長期持有，否則它拿到的 <code>HttpClient</code> 會被一直留住，又回到修正二要處理的問題。</p>
+<h2>整個排查流程</h2>
+<figure><img src="fig-4.svg" alt="從「量大就連不上」到修正完成的排查順序" loading="lazy"><figcaption>從「量大就連不上」到修正完成的排查順序</figcaption></figure>
+<h2>結論</h2>
+<p>「量一大就壞、重跑又好」的問題，最容易被當成偶發的網路不穩，用重試蓋過去。這次的根本原因在自己這一端：</p>
+<ul>
+<li><strong>先讀懂錯誤訊息。</strong> <code>Cannot assign requested address</code> 說的是本機沒有埠號可用，請求根本沒送出去，和對方主機穩不穩無關。</li>
+<li><strong>數 <code>TIME_WAIT</code>，依目的地分組。</strong> 某個目的地有成千上萬個，就去找「每次開新連線、用完就關」的程式。</li>
+<li><strong><code>HttpClient</code> 建一次、一直用。</strong> 在方法裡 <code>new</code>，不管有沒有 Dispose，量大時都會出事。</li>
+<li><strong>共用之後，設定連線壽命。</strong> 不然對方換主機、換 IP，你的程式會一直連在舊的地方，直到舊主機關掉那天才發現。</li>
+<li><strong>修完用同樣的量重跑一次。</strong> 失敗數歸零、<code>TIME_WAIT</code> 只剩個位數，才算修好。</li>
+</ul>
+<p>如果你手上的系統也有「量大才壞、重跑又好」的毛病，問達工作室可以先在出錯的主機和程式碼裡把原因找出來，再決定要改哪裡。</p>
+<blockquote>
+<p>本文的 C# 程式（舊寫法、修正一、修正二、不 Dispose 的寫法、DNS 改指示範、<code>IHttpClientFactory</code> 寫法）都在 Ubuntu 24.04、.NET SDK 8.0.134 實際執行過，示範的物流 API 是本機的 ASP.NET Core 程式；文中的執行結果、<code>ss</code> 與 <code>grep</code> 的輸出都與實際輸出相同，執行結果圖是把終端機輸出重排成圖片，節錄的地方有標註。重現時把可用埠號縮小到 1,000 個、並關閉本機連線的 <code>TIME_WAIT</code> 重用，正式主機的數字會不同。<code>IHttpClientFactory</code> 預設 2 分鐘輪替處理器、<code>HttpClient</code> 預設逾時 100 秒、官方範例的 15 分鐘連線壽命，都是依 Microsoft 官方文件，本文沒有另外驗證；Windows 上的行為與預設值本文沒有執行。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
