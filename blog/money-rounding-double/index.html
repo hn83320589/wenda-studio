@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>月結匯出比收據加總少了 154 元：AI 寫的金額計算用了 double 和 Math.Round，兩個預設值一起出錯｜問達工作室</title>
+<meta name="description" content="用 AI 產生的月結匯出程式，每個月都和收據加總差一百多元。逐張、逐行比對後，差異全落在「剛好 .5」的明細：一部分是 Math.Round 預設的銀行家捨入，一部分是 double 把 59.5 算成 59.49999999999999。這篇示範怎麼從差額找到這兩個原因、改用 decimal 並寫明捨入方式，最後把「在哪裡四捨五入」問清楚。文中 C# 程式都實際執行過。">
+<meta property="og:title" content="月結匯出比收據加總少了 154 元：AI 寫的金額計算用了 double 和 Math.Round，兩個預設值一起出錯｜問達工作室">
+<meta property="og:description" content="用 AI 產生的月結匯出程式，每個月都和收據加總差一百多元。逐張、逐行比對後，差異全落在「剛好 .5」的明細：一部分是 Math.Round 預設的銀行家捨入，一部分是 double 把 59.5 算成 59.49999999999999。這篇示範怎麼從差額找到這兩個原因、改用 decimal 並寫明捨入方式，最後把「在哪裡四捨五入」問清楚。文中 C# 程式都實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/money-rounding-double/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>月結匯出比收據加總少了 154 元：AI 寫的金額計算用了 double 和 Math.Round，兩個預設值一起出錯</h1>
+<div class="meta"><span>2026-12-12</span><span>AI 生成程式</span></div>
+<p>會計傳來一張截圖：11 月的收據加總是 993,969 元，月結匯出的檔案寫 993,815 元，差了 154 元。</p>
+<p>金額不大，但每個月都差，而且每個月差的數字都不一樣。這支匯出程式是老闆用 AI 產生的，跑了幾個月都沒有報錯，有人懷疑是有幾張訂單沒匯到，也有人懷疑收據開錯。</p>
+<p>這篇示範怎麼從「差了 154 元」一路追到程式裡的兩行，以及修完之後還要問清楚的一條規則。</p>
+<p>以下的商店、訂單編號、金額都是虛構的示範情境。文中的 C# 在 Ubuntu 24.04、.NET SDK 8.0.134 實際執行過，輸出與文中相同。示範資料是程式用固定亂數種子產生的 860 張訂單、2,108 行明細，折扣有 95 折、9 折、88 折、85 折、8 折、75 折、7 折。</p>
+<h2>先看程式怎麼算</h2>
+<p>匯出程式計算金額的部分只有這幾行：</p>
+<div class="hl"><pre><span></span><code><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">OldSettle</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">internal</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">double</span><span class="w"> </span><span class="nf">LineAmount</span><span class="p">(</span><span class="kt">double</span><span class="w"> </span><span class="n">unitPrice</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">qty</span><span class="p">,</span><span class="w"> </span><span class="kt">double</span><span class="w"> </span><span class="n">discount</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="n">Round</span><span class="p">(</span><span class="n">unitPrice</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">qty</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">discount</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">double</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Run</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">path</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">totals</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">double</span><span class="o">&gt;</span><span class="p">();</span>
+<span class="w">        </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">l</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">Csv</span><span class="p">.</span><span class="n">Read</span><span class="p">(</span><span class="n">path</span><span class="p">))</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">amount</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">LineAmount</span><span class="p">(</span><span class="kt">double</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">l</span><span class="p">.</span><span class="n">UnitPrice</span><span class="p">),</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">l</span><span class="p">.</span><span class="n">Qty</span><span class="p">),</span><span class="w"> </span><span class="kt">double</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">l</span><span class="p">.</span><span class="n">Discount</span><span class="p">));</span>
+<span class="w">            </span><span class="n">totals</span><span class="p">[</span><span class="n">l</span><span class="p">.</span><span class="n">OrderNo</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">totals</span><span class="p">.</span><span class="n">GetValueOrDefault</span><span class="p">(</span><span class="n">l</span><span class="p">.</span><span class="n">OrderNo</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">amount</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">totals</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>每一行明細「單價 × 數量 × 折扣」取整數，再加總成訂單金額。收據的規則也是這樣：每一行四捨五入到元。邏輯看起來一樣，問題不在流程，在兩個沒寫出來的預設值。不過一開始還不知道這件事，所以先從資料下手。</p>
+<h2>第一步：先確認「少了哪幾筆」還是「每筆都差一點」</h2>
+<p>差額有兩種可能：有訂單沒匯出，或是每張都算得有一點不一樣。這兩種的查法完全不同，所以先讓程式回答三個問題：訂單數對不對、差額多少、有幾張訂單金額不同。</p>
+<div class="hl"><pre><span></span><code>$ dotnet Settle.dll reconcile
+訂單數　　　　860
+收據加總　　　993,969
+程式匯出　　　993,815
+差額　　　　　-154
+金額不同的訂單 146 張
+</code></pre></div>
+
+<p>訂單一張都沒少，但 860 張裡有 146 張金額不同，而且程式匯出的永遠比較少。這不是漏資料，是計算方式的問題。</p>
+<h2>第二步：拆到明細，看差異落在哪裡</h2>
+<p>146 張訂單太多，逐張看不完。改成逐行比對，把「程式算出來」和「收據」不同的明細挑出來，看它們有什麼共同點。結果很快就出來了：<strong>所有不同的明細，精確值的小數部分都剛好是 .5。</strong></p>
+<p>接著把「剛好 .5」的明細再分三組：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：差異只出現在精確值剛好 .5 的明細；整數部分是偶數的全部少 1 元，奇數的都正確，另外 3 行是 double 根本沒算出 .5" loading="lazy"><figcaption>實際執行結果：差異只出現在精確值剛好 .5 的明細；整數部分是偶數的全部少 1 元，奇數的都正確，另外 3 行是 double 根本沒算出 .5</figcaption></figure>
+<p>151 + 3 = 154 行，每行少 1 元，正好是差額 154 元。這張表把問題拆成兩個：</p>
+<ul>
+<li><strong>382.5 變成 382、58.5 變成 58，但 367.5 卻正確變成 368。</strong> 同樣是 .5，整數部分是偶數的往下捨，奇數的往上進。</li>
+<li><strong>85 × 0.7 用 double 算出來是 59.49999999999999。</strong> 數學上是 59.5，電腦裡已經差了一點點，取整數自然變成 59。</li>
+</ul>
+<h2>原因一：Math.Round 預設不是四捨五入</h2>
+<p>C# 的 <code>Math.Round(double)</code> 沒有指定捨入方式時，用的是 <code>MidpointRounding.ToEven</code>，也就是「銀行家捨入法」：剛好在中間時，取最接近的<strong>偶數</strong>。所以 382.5 → 382、367.5 → 368。這種做法在大量資料統計時可以讓誤差互相抵消，但它不是收據上的四捨五入。</p>
+<div class="hl"><pre><span></span><code>Math.Round(112.5)                                 = 112
+Math.Round(112.5, MidpointRounding.AwayFromZero)  = 113
+</code></pre></div>
+
+<p>要四捨五入，就要明確寫 <code>MidpointRounding.AwayFromZero</code>。</p>
+<h2>原因二：double 存不精確 0.7</h2>
+<p><code>double</code> 是二進位浮點數，0.7、0.1 這類十進位小數存不精確。大部分情況乘出來的結果剛好被修正回正確值（示範資料裡 85 折、9 折都沒出事），但遇到某些組合就會落在 .5 的下面一點：</p>
+<div class="hl"><pre><span></span><code>45 * 0.7（double）                                = 31.499999999999996
+Math.Round(45 * 0.7, MidpointRounding.AwayFromZero)   = 31
+Math.Round(45m * 0.7m, MidpointRounding.AwayFromZero) = 32
+</code></pre></div>
+
+<p>這代表<strong>只改捨入方式還不夠</strong>。實際把程式改成 <code>double</code> 加 <code>AwayFromZero</code> 再跑一次：</p>
+<div class="hl"><pre><span></span><code>舊程式：860 張訂單，合計 993,815 元
+只改捨入方式：860 張訂單，合計 993,966 元
+新程式：860 張訂單，合計 993,969 元
+收據加總：860 張訂單，合計 993,969 元
+</code></pre></div>
+
+<p>差額從 154 元剩下 3 元，就是那 3 行 7 折的明細。如果只修第一個原因就收工，下個月會計會再寄一次截圖。</p>
+<p>還有一個讓這個問題更難發現的地方：<code>double</code> 的值轉成 <code>decimal</code>，或用 <code>F2</code> 格式印出來時，會被修飾成看起來正常的數字。在 .NET 8 實際執行：</p>
+<div class="hl"><pre><span></span><code><span class="kt">double</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">45</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">0.7</span><span class="p">;</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="n">v</span><span class="p">);</span><span class="w">                                            </span><span class="c1">// 31.499999999999996</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">((</span><span class="kt">decimal</span><span class="p">)</span><span class="n">v</span><span class="p">);</span><span class="w">                                   </span><span class="c1">// 31.5</span>
+<span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="n">v</span><span class="p">.</span><span class="n">ToString</span><span class="p">(</span><span class="s">"F2"</span><span class="p">,</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">));</span><span class="w"> </span><span class="c1">// 31.50</span>
+</code></pre></div>
+
+<p>如果除錯時是把值轉成 <code>decimal</code> 或格式化後才印出來，會看到 31.5，然後百思不解為什麼取整數變成 31。這個示範的對帳程式一開始也是這樣把 3 行 double 誤差算錯組別，改成直接用 <code>double</code> 比較才分對。</p>
+<p>把四種寫法放在一起比較：</p>
+<figure><img src="fig-2.png" alt="實際執行結果重排成表格：只有 decimal 加 AwayFromZero 每一列都和收據規則一致；退貨（負數）要用哪一種，要先和會計確認" loading="lazy"><figcaption>實際執行結果重排成表格：只有 decimal 加 AwayFromZero 每一列都和收據規則一致；退貨（負數）要用哪一種，要先和會計確認</figcaption></figure>
+<p><code>decimal + 預設</code> 在 45 × 0.7 那一列剛好對，是因為 31.5 最接近的偶數是 32，不是因為它做的是四捨五入；125 × 0.9 那一列就錯了。兩個條件要同時滿足。</p>
+<h2>修正：金額用 decimal，捨入方式寫出來</h2>
+<div class="hl"><pre><span></span><code><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">NewSettle</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">internal</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">decimal</span><span class="w"> </span><span class="nf">LineAmount</span><span class="p">(</span><span class="kt">decimal</span><span class="w"> </span><span class="n">unitPrice</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">qty</span><span class="p">,</span><span class="w"> </span><span class="kt">decimal</span><span class="w"> </span><span class="n">discount</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="n">Round</span><span class="p">(</span><span class="n">unitPrice</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">qty</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">discount</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">MidpointRounding</span><span class="p">.</span><span class="n">AwayFromZero</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">decimal</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Run</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">path</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">totals</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">decimal</span><span class="o">&gt;</span><span class="p">();</span>
+<span class="w">        </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">l</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">Csv</span><span class="p">.</span><span class="n">Read</span><span class="p">(</span><span class="n">path</span><span class="p">))</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">amount</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">LineAmount</span><span class="p">(</span>
+<span class="w">                </span><span class="kt">decimal</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">l</span><span class="p">.</span><span class="n">UnitPrice</span><span class="p">,</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">),</span>
+<span class="w">                </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">l</span><span class="p">.</span><span class="n">Qty</span><span class="p">),</span>
+<span class="w">                </span><span class="kt">decimal</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">l</span><span class="p">.</span><span class="n">Discount</span><span class="p">,</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">));</span>
+<span class="w">            </span><span class="n">totals</span><span class="p">[</span><span class="n">l</span><span class="p">.</span><span class="n">OrderNo</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">totals</span><span class="p">.</span><span class="n">GetValueOrDefault</span><span class="p">(</span><span class="n">l</span><span class="p">.</span><span class="n">OrderNo</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">amount</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">totals</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>decimal</code> 是十進位，0.7 就是 0.7，不會變成 0.6999…。改完後用同一份 11 月資料重跑，合計 993,969 元，和收據加總相同。</p>
+<p>如果要找系統裡其他地方有沒有同樣的寫法，可以先用兩個 <code>grep</code> 粗篩：金額相關的程式裡有沒有 <code>double</code>／<code>float</code>，以及沒有指定捨入方式的 <code>Math.Round</code>。在示範專案放計算邏輯的資料夾執行：</p>
+<div class="hl"><pre><span></span><code>$ grep -rnwE 'double|float' Settlement/
+Settlement/OldSettle.cs:4:    internal static double LineAmount(double unitPrice, int qty, double discount)
+Settlement/OldSettle.cs:9:    public static Dictionary&lt;string, double&gt; Run(string path)
+Settlement/OldSettle.cs:11:        var totals = new Dictionary&lt;string, double&gt;();
+Settlement/OldSettle.cs:14:            var amount = LineAmount(double.Parse(l.UnitPrice), int.Parse(l.Qty), double.Parse(l.Discount));
+$ grep -rn 'Math\.Round(' Settlement/ | grep -v MidpointRounding
+Settlement/OldSettle.cs:6:        return Math.Round(unitPrice * qty * discount);
+</code></pre></div>
+
+<p>這只是粗篩：<code>Math.Round</code> 換行寫參數時第二個 <code>grep</code> 會漏掉，<code>double</code> 也不一定都和金額有關，找出來的位置還是要一個一個看。資料庫那一側同理，金額欄位如果是 <code>FLOAT</code>、<code>REAL</code> 這類浮點型別，也會有一樣的問題，應該用 <code>DECIMAL</code>（這一段沒有在本文執行）。</p>
+<p>前端如果也在算金額，JavaScript 的數字同樣是 double，<code>Math.round</code> 在剛好 .5 時是往正無限大進位。在 Node.js 22 實際執行：<code>Math.round(112.5)</code> 是 113，<code>Math.round(-112.5)</code> 是 -112，<code>Math.round(45 * 0.7)</code> 是 31。前後端各算一次、規則又不同，就可能出現畫面和收據對不上的情況；比較好的做法是金額只由後端算，前端只負責顯示。</p>
+<h2>整理成排查順序</h2>
+<figure><img src="fig-3.svg" alt="金額對不上時的排查順序：先分辨漏資料還是算法不同，再從明細的共同點判斷是哪一種原因" loading="lazy"><figcaption>金額對不上時的排查順序：先分辨漏資料還是算法不同，再從明細的共同點判斷是哪一種原因</figcaption></figure>
+<h2>修完之後還要問清楚：在哪裡四捨五入</h2>
+<p>程式改對了，還有一件事不是程式能決定的。同樣兩行 125 元、135 元打 9 折：</p>
+<div class="hl"><pre><span></span><code>兩行 125、135 元，打 9 折
+每行先四捨五入再加總：113 + 122 = 235
+整張加總後才四捨五入：260 × 0.9 = 234.0 → 234
+</code></pre></div>
+
+<p>兩種都是「四捨五入」，結果差 1 元。這個示範裡收據是每行四捨五入，所以程式也照做；但如果之後加了「整張訂單打折」的活動，或是會計那邊的報表是整張計算，就要先確認規則再改程式。</p>
+<p>建議把這幾件事寫成一段文字，放在程式旁邊或文件裡：</p>
+<ol>
+<li><strong>在哪裡捨入</strong>：每一行、每張訂單，還是月結時才捨入。</li>
+<li><strong>捨入到哪一位</strong>：元，還是小數兩位（例如外幣）。</li>
+<li><strong>剛好 .5 怎麼辦</strong>：四捨五入，還是其他規則。</li>
+<li><strong>負數怎麼辦</strong>：退貨 −112.5 要變成 −113 還是 −112，和會計確認。</li>
+</ol>
+<p>規則寫下來之後，再拿一個月的收據當成測試資料，每次修改都重跑一次對帳，差額是 0 才上線。</p>
+<h2>結論</h2>
+<p>這次的差額，起因是兩個沒寫出來的預設值，邏輯本身並沒有錯：</p>
+<ul>
+<li><strong>先分清楚是「少了幾筆」還是「每筆差一點」。</strong> 訂單數、差額、金額不同的張數，三個數字就能分辨。</li>
+<li><strong>拆到明細找共同點。</strong> 差異全在 .5，而且偶數才錯，幾乎就是銀行家捨入；.5 被算成 .4999，就是浮點數誤差。</li>
+<li><strong>金額用 <code>decimal</code>，<code>Math.Round</code> 一律寫明 <code>MidpointRounding</code>。</strong> 兩個都要改，只改一個還會剩下幾元。</li>
+<li><strong>除錯時直接印原始的 double。</strong> 轉成 decimal 或格式化後才印，會把誤差藏起來。</li>
+<li><strong>捨入的位置和負數的規則，要和會計一起決定並寫下來。</strong></li>
+</ul>
+<p>AI 產生的程式能跑、不報錯，不代表算出來的數字是對的。如果你的系統也有「每個月都差一點」的對帳問題，問達工作室可以先用實際資料逐筆比對，找出差在哪一行、為什麼差，再決定怎麼修。</p>
+<blockquote>
+<p>本文的 C# 程式（舊程式、只改捨入方式、新程式、對帳、四種寫法比較、每行與整張捨入的比較、double 轉 decimal 的印出結果）都在 Ubuntu 24.04、.NET SDK 8.0.134 實際執行過；JavaScript 的 <code>Math.round</code> 結果用 Node.js 22 執行；<code>grep</code> 在示範專案上執行。示範資料是程式產生的虛構訂單，文中的「收據金額」是用收據規則（decimal、每行四捨五入到元）計算的，代表收銀機開出的金額，不是實際收據。資料庫欄位型別的建議依一般資料型別的特性，沒有在本文執行。執行結果圖是把終端機輸出重排成圖片，表格圖是把四種寫法的輸出（另加上精確值一欄）重排成表格。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
