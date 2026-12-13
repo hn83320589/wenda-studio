@@ -196,9 +196,16 @@ SELECT amount FROM t;   -- 12.35、12.36
 
 ## 新的資料表與下單程序
 
-資料表（節錄主要欄位）：
+新設計建在另一個資料庫 `shop2` 示範，所以後面的錯誤訊息會出現 `shop2`。資料表（節錄主要欄位）：
 
 ```sql
+CREATE TABLE products (
+  id        INT PRIMARY KEY,
+  name      VARCHAR(40)   NOT NULL,
+  price     DECIMAL(12,2) NOT NULL,
+  is_active TINYINT(1)    NOT NULL DEFAULT 1       -- 下架改這個旗標，不刪資料
+);
+
 CREATE TABLE orders (
   id            INT PRIMARY KEY AUTO_INCREMENT,
   order_no      VARCHAR(12)   NOT NULL UNIQUE,
