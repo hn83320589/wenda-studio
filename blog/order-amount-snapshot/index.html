@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>重跑 9 月月報，營業額比交給會計的少了 6 萬：訂單只存商品編號，金額每次用現在的價格重算｜問達工作室</title>
+<meta name="description" content="12 月重跑 9 月月報，營業額從 240,572 元變成 179,442 元，還少了 5 張訂單。原因是訂單明細只存商品編號和數量，金額每次查詢時才用商品表「現在的價格」重算；商品調價、下架刪除之後，舊訂單跟著變。這篇示範怎麼用當時的匯出檔找出原因，再把金額欄位改成成立當下就存好：DECIMAL 精度、稅額要不要存、捨入規則放哪裡，以及舊資料怎麼補。文中 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:title" content="重跑 9 月月報，營業額比交給會計的少了 6 萬：訂單只存商品編號，金額每次用現在的價格重算｜問達工作室">
+<meta property="og:description" content="12 月重跑 9 月月報，營業額從 240,572 元變成 179,442 元，還少了 5 張訂單。原因是訂單明細只存商品編號和數量，金額每次查詢時才用商品表「現在的價格」重算；商品調價、下架刪除之後，舊訂單跟著變。這篇示範怎麼用當時的匯出檔找出原因，再把金額欄位改成成立當下就存好：DECIMAL 精度、稅額要不要存、捨入規則放哪裡，以及舊資料怎麼補。文中 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/order-amount-snapshot/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>重跑 9 月月報，營業額比交給會計的少了 6 萬：訂單只存商品編號，金額每次用現在的價格重算</h1>
+<div class="meta"><span>2026-12-13</span><span>資料庫</span></div>
+<p>12 月要整理年度資料，老闆在後台重跑了一次 9 月的月報：營業額 179,442 元、115 張訂單。</p>
+<p>10 月初交給會計的那份，寫的是 240,572 元、120 張訂單。</p>
+<p>同一個月份、同一個報表按鈕，差了 61,130 元，還少了 5 張訂單。後台沒有人改過 9 月的訂單，資料庫也沒有出錯紀錄。</p>
+<p>這篇示範怎麼從這個差額找到原因，以及修正時要做的三個設計決定：哪些數字要在訂單成立當下存起來、金額欄位用什麼型別、捨入規則放在哪裡。最後是舊資料怎麼補回來。</p>
+<p>以下的商店、商品、訂單編號、金額都是虛構的示範情境。文中的 SQL 在 Ubuntu 24.04、MariaDB 10.11.14 實際執行過，輸出與文中相同。示範資料是用固定亂數種子產生的 120 張 9 月訂單、224 行明細。</p>
+<h2>先看月報怎麼算</h2>
+<p>這套系統的訂單明細只有三個欄位：訂單、商品編號、數量。月報的查詢長這樣（節錄）：</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- 舊寫法：查詢當下用商品表的價格重算每一張訂單</span>
+<span class="k">WITH</span><span class="w"> </span><span class="n">per_order</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="k">SELECT</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">order_no</span><span class="p">,</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="n">ROUND</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">price</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">i</span><span class="p">.</span><span class="n">qty</span><span class="p">))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">subtotal</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="n">o</span>
+<span class="w">  </span><span class="k">JOIN</span><span class="w"> </span><span class="n">order_items</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">i</span><span class="p">.</span><span class="n">order_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span>
+<span class="w">  </span><span class="k">JOIN</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="n">p</span><span class="w">    </span><span class="k">ON</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">i</span><span class="p">.</span><span class="n">product_id</span>
+<span class="w">  </span><span class="k">WHERE</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">created_at</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="s1">'2026-09-01'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">created_at</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="s1">'2026-10-01'</span>
+<span class="w">  </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">order_no</span>
+<span class="p">)</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">orders</span><span class="p">,</span>
+<span class="w">       </span><span class="k">SUM</span><span class="p">(</span><span class="n">subtotal</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">subtotal</span><span class="p">,</span>
+<span class="w">       </span><span class="k">SUM</span><span class="p">(</span><span class="n">ROUND</span><span class="p">(</span><span class="n">subtotal</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">value</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">settings</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'tax_rate'</span><span class="p">)))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">tax</span><span class="p">,</span>
+<span class="w">       </span><span class="k">SUM</span><span class="p">(</span><span class="n">subtotal</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">ROUND</span><span class="p">(</span><span class="n">subtotal</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">value</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">settings</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'tax_rate'</span><span class="p">)))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">total</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">per_order</span><span class="p">;</span>
+</code></pre></div>
+
+<p>單價從 <code>products</code> 來，稅率從 <code>settings</code> 來，兩個都是「查詢這一刻」的值。10 月初跑和 12 月跑，讀到的商品表如果不一樣，結果就不一樣：</p>
+<div class="hl"><pre><span></span><code>10 月初：orders 120  subtotal 229100  tax 11472  total 240572
+12 月　：orders 115  subtotal 170880  tax  8562  total 179442
+</code></pre></div>
+
+<p>看到這裡已經可以猜到方向，但「猜到」不能拿去跟會計解釋。下一步是把差額拆清楚。</p>
+<h2>第一步：拿當時的匯出檔逐張比對</h2>
+<p>幸好 10 月初交給會計的不只是一個總數，還有一份逐張訂單的 CSV（訂單編號、小計、稅額）。把它匯進暫存表，和現在重算的結果逐張對：</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TEMPORARY</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">export_2026_09</span><span class="w"> </span><span class="p">(</span><span class="n">order_no</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">12</span><span class="p">)</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span><span class="w"> </span><span class="n">subtotal</span><span class="w"> </span><span class="nb">INT</span><span class="p">,</span><span class="w"> </span><span class="n">tax</span><span class="w"> </span><span class="nb">INT</span><span class="p">);</span>
+<span class="k">LOAD</span><span class="w"> </span><span class="k">DATA</span><span class="w"> </span><span class="k">LOCAL</span><span class="w"> </span><span class="n">INFILE</span><span class="w"> </span><span class="s1">'export_2026-09.csv'</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">export_2026_09</span>
+<span class="w">  </span><span class="n">FIELDS</span><span class="w"> </span><span class="n">TERMINATED</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="s1">','</span><span class="w"> </span><span class="k">IGNORE</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="n">LINES</span><span class="p">;</span>
+
+<span class="k">WITH</span><span class="w"> </span><span class="n">now_calc</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="k">SELECT</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">order_no</span><span class="p">,</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="n">ROUND</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">price</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">i</span><span class="p">.</span><span class="n">qty</span><span class="p">))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">subtotal</span><span class="p">,</span>
+<span class="w">         </span><span class="k">COUNT</span><span class="p">(</span><span class="n">i</span><span class="p">.</span><span class="n">product_id</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">lines_all</span><span class="p">,</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">lines_found</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="n">o</span>
+<span class="w">  </span><span class="k">JOIN</span><span class="w"> </span><span class="n">order_items</span><span class="w"> </span><span class="n">i</span><span class="w">   </span><span class="k">ON</span><span class="w"> </span><span class="n">i</span><span class="p">.</span><span class="n">order_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span>
+<span class="w">  </span><span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">i</span><span class="p">.</span><span class="n">product_id</span>
+<span class="w">  </span><span class="k">WHERE</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">created_at</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="s1">'2026-09-01'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">created_at</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="s1">'2026-10-01'</span>
+<span class="w">  </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">order_no</span>
+<span class="p">)</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="k">CASE</span>
+<span class="w">         </span><span class="k">WHEN</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">lines_found</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w">           </span><span class="k">THEN</span><span class="w"> </span><span class="s1">'整張不見（明細的商品都被刪了）'</span>
+<span class="w">         </span><span class="k">WHEN</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">lines_found</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">lines_all</span><span class="w"> </span><span class="k">THEN</span><span class="w"> </span><span class="s1">'少了明細（部分商品被刪了）'</span>
+<span class="w">         </span><span class="k">WHEN</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">subtotal</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">subtotal</span><span class="w">    </span><span class="k">THEN</span><span class="w"> </span><span class="s1">'金額不同（商品調過價）'</span>
+<span class="w">         </span><span class="k">ELSE</span><span class="w"> </span><span class="s1">'相同'</span>
+<span class="w">       </span><span class="k">END</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">狀況</span><span class="p">,</span>
+<span class="w">       </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">張數</span><span class="p">,</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="n">e</span><span class="p">.</span><span class="n">subtotal</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">匯出小計</span><span class="p">,</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="k">COALESCE</span><span class="p">(</span><span class="n">n</span><span class="p">.</span><span class="n">subtotal</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">現在小計</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">export_2026_09</span><span class="w"> </span><span class="n">e</span>
+<span class="k">JOIN</span><span class="w"> </span><span class="n">now_calc</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">order_no</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">order_no</span>
+<span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="k">DESC</span><span class="p">;</span>
+</code></pre></div>
+
+<p>重點是 <code>LEFT JOIN products</code>：原本的月報用 <code>JOIN</code>，商品被刪掉的明細會直接從結果消失，連「少了」都看不出來。改成 <code>LEFT JOIN</code> 再數 <code>COUNT(p.id)</code>，就能分出哪些明細找不到商品。</p>
+<figure><img src="fig-1.png" alt="實際執行結果：120 張裡只有 37 張和當時的匯出檔相同；5 張整張不見，25 張少了明細，53 張金額變了" loading="lazy"><figcaption>實際執行結果：120 張裡只有 37 張和當時的匯出檔相同；5 張整張不見，25 張少了明細，53 張金額變了</figcaption></figure>
+<p>對照後台的操作紀錄，兩件事都對得上：</p>
+<ul>
+<li><strong>11/15 季節限定禮盒下架，後台按的是「刪除」。</strong> 商品表那一列不見了，9 月買過禮盒的 30 行明細在 <code>JOIN</code> 時全部消失。只買禮盒的 5 張訂單整張不見，另外 25 張少了那一行。</li>
+<li><strong>12/1 冷萃咖啡瓶、咖啡豆、馬克杯調價。</strong> 9 月的訂單用 12 月的價格重算，53 張金額變高了。</li>
+</ul>
+<p>「少了明細」那 25 張裡也有調過價的商品，所以它的差額不完全是刪除造成的。但兩組差額加起來（−11,520 − 49,180 + 2,480），剛好就是小計的差額 58,220 元。</p>
+<p>同樣的問題不只出現在月報。顧客在會員中心看到的歷史訂單、客服重印的出貨單，用的都是同一種算法：顧客 9 月付了 95 元的冷萃咖啡瓶，現在點進去會看到 105 元。</p>
+<h2>順便檢查：金額欄位的型別</h2>
+<p>既然要動金額，先列出資料庫裡所有浮點數欄位：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="k">table_name</span><span class="p">,</span><span class="w"> </span><span class="k">column_name</span><span class="p">,</span><span class="w"> </span><span class="n">column_type</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">information_schema</span><span class="p">.</span><span class="n">columns</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">table_schema</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'shop'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">data_type</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span><span class="s1">'float'</span><span class="p">,</span><span class="w"> </span><span class="s1">'double'</span><span class="p">,</span><span class="w"> </span><span class="s1">'real'</span><span class="p">)</span>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="k">table_name</span><span class="p">;</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>+------------+-------------+-------------+
+| table_name | column_name | column_type |
++------------+-------------+-------------+
+| products   | price       | float       |
+| settings   | value       | float       |
++------------+-------------+-------------+
+</code></pre></div>
+
+<p>商品單價和稅率都是 <code>FLOAT</code>。稅率存的是 0.05，看看它實際上是多少：</p>
+<div class="hl"><pre><span></span><code>SELECT value, value = 0.05 AS equals_005, value * 1250 AS x1250, ROUND(value * 1250) AS tax
+FROM settings WHERE name = 'tax_rate';
++-------+------------+--------------------+------+
+| value | equals_005 | x1250              | tax  |
++-------+------------+--------------------+------+
+|  0.05 |          0 | 62.500000931322575 |   63 |
++-------+------------+--------------------+------+
+</code></pre></div>
+
+<p>畫面上是 0.05，和 0.05 比較卻不相等。<code>FLOAT</code> 是 4 bytes 的二進位浮點數，存不精確 0.05，實際的值比 0.05 大一點點，所以小計 1,250 元的稅額 62.5 被算成 62.5000009，四捨五入成 63。這次誤差剛好往上偏，結果看起來正常；但同一台 MariaDB 上 <code>ROUND(62.5e0)</code> 的結果是 62（浮點數剛好 .5 時往偶數捨），哪天誤差的方向不一樣，結果就不一樣。昨天那篇<a href="https://hn83320589.github.io/wenda-studio/blog/money-rounding-double/">月結匯出少了 154 元</a>談的是同一類問題發生在程式裡，資料庫這一側的解法一樣：金額和比率都改用 <code>DECIMAL</code>。</p>
+<h2>修正時的三個設計決定</h2>
+<figure><img src="fig-2.png" alt="舊設計每次查詢都用「現在的」價格與稅率重算；新設計在下單時算一次，結果和用到的規則一起存在訂單上" loading="lazy"><figcaption>舊設計每次查詢都用「現在的」價格與稅率重算；新設計在下單時算一次，結果和用到的規則一起存在訂單上</figcaption></figure>
+<h3>決定一：成立當下的數字，存在訂單上</h3>
+<p>會變的東西（商品價格、品名、稅率、折扣規則），在訂單成立時複製一份到訂單上。算出來的結果（每行金額、小計、稅額、總額）也存下來。</p>
+<p>「稅額要存還是每次算」的答案是：<strong>存。</strong> 稅額是當時開給顧客、報給會計的數字，之後稅率或規則改了，舊訂單也不該跟著變。重算只用在檢查：用訂單上記錄的稅率和規則再算一次，和存下來的值比對，不一致就是有地方出錯（後面有這支檢查）。</p>
+<p>商品表本身也要改：下架改成 <code>is_active = 0</code>，不刪資料，並在明細加上外鍵，讓「刪除」直接被資料庫擋下來。</p>
+<h3>決定二：金額和比率用 DECIMAL，並寫明幣別</h3>
+<ul>
+<li><strong>金額 <code>DECIMAL(12,2)</code>。</strong> 整數部分 10 位、小數 2 位。新台幣目前用不到小數，但留兩位，之後有外幣或分攤運費時不用改欄位。</li>
+<li><strong>比率 <code>DECIMAL(5,4)</code>。</strong> 稅率、折扣率這類 0.0500、0.8800 的數字。</li>
+<li><strong>幣別 <code>CHAR(3)</code>。</strong> 存 <code>TWD</code>、<code>USD</code> 這類代碼。金額欄位本身不知道自己是哪一種貨幣。</li>
+</ul>
+<p><code>DECIMAL</code> 還有一個要注意的地方：小數位數超過欄位定義時，MariaDB 不會報錯，會自己捨入並只留下一個 Note：</p>
+<div class="hl"><pre><span></span><code>INSERT INTO t VALUES (12.345), (12.355);   -- amount DECIMAL(12,2)
+SHOW WARNINGS;
++-------+------+---------------------------------------------+
+| Level | Code | Message                                     |
++-------+------+---------------------------------------------+
+| Note  | 1265 | Data truncated for column 'amount' at row 1 |
+| Note  | 1265 | Data truncated for column 'amount' at row 2 |
++-------+------+---------------------------------------------+
+SELECT amount FROM t;   -- 12.35、12.36
+</code></pre></div>
+
+<p>在預設的 <code>STRICT_TRANS_TABLES</code> 模式下也一樣。所以捨入要在寫入前自己明確做好，不要讓資料庫默默替你決定。</p>
+<h3>決定三：捨入規則只放一個地方，並記在訂單上</h3>
+<p>計算集中在一個地方：可以是程式裡的一個函式，這篇用預存程序示範。訂單上再記一個 <code>pricing_rule</code>，寫明這張訂單是用哪一版規則算的；規則的內容放在 <code>pricing_rules</code> 表裡，用文字寫清楚。之後規則改了，就新增一版，舊訂單仍然指向舊的那一版。</p>
+<p>把三個決定放進資料表，前後對照：</p>
+<figure><img src="fig-3.png" alt="舊設計與新設計的訂單欄位對照：新設計把下單當下的單價、品名、稅率、計算結果和規則版本都存在訂單上" loading="lazy"><figcaption>舊設計與新設計的訂單欄位對照：新設計把下單當下的單價、品名、稅率、計算結果和規則版本都存在訂單上</figcaption></figure>
+<h2>新的資料表與下單程序</h2>
+<p>資料表（節錄主要欄位）：</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">            </span><span class="nb">INT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="p">,</span>
+<span class="w">  </span><span class="n">order_no</span><span class="w">      </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">12</span><span class="p">)</span><span class="w">   </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">UNIQUE</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w">    </span><span class="n">DATETIME</span><span class="w">      </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">currency</span><span class="w">      </span><span class="nb">CHAR</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w">       </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="s1">'TWD'</span><span class="p">,</span>
+<span class="w">  </span><span class="n">subtotal</span><span class="w">      </span><span class="nb">DECIMAL</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">tax_rate</span><span class="w">      </span><span class="nb">DECIMAL</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span><span class="mi">4</span><span class="p">)</span><span class="w">  </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">             </span><span class="c1">-- 成立當下的稅率，例如 0.0500</span>
+<span class="w">  </span><span class="n">tax_amount</span><span class="w">    </span><span class="nb">DECIMAL</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">total</span><span class="w">         </span><span class="nb">DECIMAL</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">pricing_rule</span><span class="w">  </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span><span class="w">   </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">             </span><span class="c1">-- 用哪一版計算規則算的</span>
+<span class="w">  </span><span class="n">amount_source</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span><span class="w">   </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="s1">'order'</span><span class="p">,</span><span class="w">  </span><span class="c1">-- order：成立當下；其他：事後回填的來源</span>
+<span class="w">  </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">chk_total</span><span class="w"> </span><span class="k">CHECK</span><span class="w"> </span><span class="p">(</span><span class="n">total</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">subtotal</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">tax_amount</span><span class="p">)</span>
+<span class="p">);</span>
+
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">order_items</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">order_id</span><span class="w">     </span><span class="nb">INT</span><span class="w">           </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">line_no</span><span class="w">      </span><span class="nb">SMALLINT</span><span class="w">      </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">product_id</span><span class="w">   </span><span class="nb">INT</span><span class="w">           </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">product_name</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">40</span><span class="p">)</span><span class="w">   </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">              </span><span class="c1">-- 成立當下的品名</span>
+<span class="w">  </span><span class="n">unit_price</span><span class="w">   </span><span class="nb">DECIMAL</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">              </span><span class="c1">-- 成立當下的單價</span>
+<span class="w">  </span><span class="n">qty</span><span class="w">          </span><span class="nb">INT</span><span class="w">           </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">line_amount</span><span class="w">  </span><span class="nb">DECIMAL</span><span class="p">(</span><span class="mi">12</span><span class="p">,</span><span class="mi">2</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">order_id</span><span class="p">,</span><span class="w"> </span><span class="n">line_no</span><span class="p">),</span>
+<span class="w">  </span><span class="k">FOREIGN</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">order_id</span><span class="p">)</span><span class="w">   </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">orders</span><span class="p">(</span><span class="n">id</span><span class="p">),</span>
+<span class="w">  </span><span class="k">FOREIGN</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">product_id</span><span class="p">)</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">products</span><span class="p">(</span><span class="n">id</span><span class="p">)</span>
+<span class="p">);</span>
+
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">pricing_rules</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">code</span><span class="w">        </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">tax_rate</span><span class="w">    </span><span class="nb">DECIMAL</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span><span class="mi">4</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">description</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">200</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span>
+<span class="p">);</span>
+<span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">pricing_rules</span><span class="w"> </span><span class="k">VALUES</span>
+<span class="w">  </span><span class="p">(</span><span class="s1">'2026-v1'</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">.</span><span class="mi">0500</span><span class="p">,</span><span class="w"> </span><span class="s1">'每行單價×數量四捨五入到元；稅額＝小計×稅率，四捨五入到元'</span><span class="p">);</span>
+</code></pre></div>
+
+<p>示範用的稅額是「小計 × 稅率」外加，實際的稅額計算方式（內含或外加、在哪一層捨入）請和會計確認後再寫進規則。</p>
+<p>下單程序的核心是兩段：單價和品名從商品表「複製」進明細，每行金額在同一個地方捨入；<code>DECIMAL</code> 之間的運算是精確的，<code>ROUND(x, 0)</code> 遇到剛好 .5 會往遠離 0 的方向進位（節錄，完整程序另外包了交易與錯誤處理）：</p>
+<div class="hl"><pre><span></span><code><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">order_items</span><span class="w"> </span><span class="p">(</span><span class="n">order_id</span><span class="p">,</span><span class="w"> </span><span class="n">line_no</span><span class="p">,</span><span class="w"> </span><span class="n">product_id</span><span class="p">,</span><span class="w"> </span><span class="n">product_name</span><span class="p">,</span><span class="w"> </span><span class="n">unit_price</span><span class="p">,</span><span class="w"> </span><span class="n">qty</span><span class="p">,</span><span class="w"> </span><span class="n">line_amount</span><span class="p">)</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">v_order_id</span><span class="p">,</span><span class="w"> </span><span class="n">j</span><span class="p">.</span><span class="n">line_no</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">price</span><span class="p">,</span><span class="w"> </span><span class="n">j</span><span class="p">.</span><span class="n">qty</span><span class="p">,</span>
+<span class="w">       </span><span class="n">ROUND</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">price</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">j</span><span class="p">.</span><span class="n">qty</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">JSON_TABLE</span><span class="p">(</span><span class="n">p_items</span><span class="p">,</span><span class="w"> </span><span class="s1">'$[*]'</span><span class="w"> </span><span class="n">COLUMNS</span><span class="w"> </span><span class="p">(</span>
+<span class="w">       </span><span class="n">line_no</span><span class="w">    </span><span class="k">FOR</span><span class="w"> </span><span class="k">ORDINALITY</span><span class="p">,</span>
+<span class="w">       </span><span class="n">product_id</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="n">PATH</span><span class="w"> </span><span class="s1">'$.product_id'</span><span class="p">,</span>
+<span class="w">       </span><span class="n">qty</span><span class="w">        </span><span class="nb">INT</span><span class="w"> </span><span class="n">PATH</span><span class="w"> </span><span class="s1">'$.qty'</span><span class="p">))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">j</span>
+<span class="k">JOIN</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">j</span><span class="p">.</span><span class="n">product_id</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">is_active</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+
+<span class="k">IF</span><span class="w"> </span><span class="k">ROW_COUNT</span><span class="p">()</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">JSON_LENGTH</span><span class="p">(</span><span class="n">p_items</span><span class="p">)</span><span class="w"> </span><span class="k">THEN</span>
+<span class="w">  </span><span class="n">SIGNAL</span><span class="w"> </span><span class="k">SQLSTATE</span><span class="w"> </span><span class="s1">'45000'</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="k">MESSAGE_TEXT</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'有商品不存在或已下架'</span><span class="p">;</span>
+<span class="k">END</span><span class="w"> </span><span class="k">IF</span><span class="p">;</span>
+
+<span class="k">SELECT</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="n">line_amount</span><span class="p">)</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">v_subtotal</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">order_items</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">order_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">v_order_id</span><span class="p">;</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">orders</span>
+<span class="w">   </span><span class="k">SET</span><span class="w"> </span><span class="n">subtotal</span><span class="w">   </span><span class="o">=</span><span class="w"> </span><span class="n">v_subtotal</span><span class="p">,</span>
+<span class="w">       </span><span class="n">tax_amount</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ROUND</span><span class="p">(</span><span class="n">v_subtotal</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">v_rate</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">),</span>
+<span class="w">       </span><span class="n">total</span><span class="w">      </span><span class="o">=</span><span class="w"> </span><span class="n">v_subtotal</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">ROUND</span><span class="p">(</span><span class="n">v_subtotal</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">v_rate</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">v_order_id</span><span class="p">;</span>
+</code></pre></div>
+
+<p>下一張訂單，再把咖啡豆調價，看訂單會不會跟著變：</p>
+<div class="hl"><pre><span></span><code>CALL place_order('S12-0001', '[{"product_id":2,"qty":3},{"product_id":4,"qty":1}]');
++----------+----------+----------+------------+--------+--------------+
+| order_no | subtotal | tax_rate | tax_amount | total  | pricing_rule |
++----------+----------+----------+------------+--------+--------------+
+| S12-0001 |   765.00 |   0.0500 |      38.00 | 803.00 | 2026-v1      |
++----------+----------+----------+------------+--------+--------------+
+
+UPDATE products SET price = 480 WHERE id = 4;   -- 隔週咖啡豆再調價
++---------+------------------+------------+-----+-------------+--------------+
+| line_no | product_name     | unit_price | qty | line_amount | 現在售價     |
++---------+------------------+------------+-----+-------------+--------------+
+|       1 | 冷萃咖啡瓶       |     105.00 |   3 |      315.00 |       105.00 |
+|       2 | 咖啡豆 半磅      |     450.00 |   1 |      450.00 |       480.00 |
++---------+------------------+------------+-----+-------------+--------------+
+</code></pre></div>
+
+<p>明細仍然是下單時的 450 元。再試三種會出錯的操作，都會被資料庫擋下來：</p>
+<div class="hl"><pre><span></span><code>DELETE FROM products WHERE id = 4;
+ERROR 1451 (23000): Cannot delete or update a parent row: a foreign key constraint fails
+(`shop2`.`order_items`, CONSTRAINT `order_items_ibfk_2` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`))
+
+CALL place_order('S12-0002', '[{"product_id":1,"qty":1},{"product_id":7,"qty":1}]');   -- 7 號已下架
+ERROR 1644 (45000): 有商品不存在或已下架
+
+UPDATE orders SET total = 800 WHERE order_no = 'S12-0001';
+ERROR 4025 (23000): CONSTRAINT `chk_total` failed for `shop2`.`orders`
+</code></pre></div>
+
+<p>第二個錯誤發生時，整張訂單都不會寫入，交易會整個回滾。<code>CHECK</code> 擋的是「總額和小計、稅額對不上」這種最基本的不一致，不能取代下面的每日檢查。</p>
+<h2>舊資料怎麼補回來</h2>
+<p>新的欄位只對新訂單有用，9 月的訂單還是要補。關鍵是：<strong>補進去的單價，要是當時的單價，而且要能證明。</strong></p>
+<p>這個示範裡有兩份資料可以用：11/1 的資料庫備份（在禮盒刪除和 12 月調價之前），以及 10 月交給會計的匯出檔。做法是用備份裡的商品表補單價，再拿匯出檔逐張驗證：</p>
+<figure><img src="fig-4.svg" alt="回填舊訂單的流程：用備份的單價重算，再和當時的匯出檔逐張比對；對不上的訂單不硬補，改用匯出檔的金額並記下來源" loading="lazy"><figcaption>回填舊訂單的流程：用備份的單價重算，再和當時的匯出檔逐張比對；對不上的訂單不硬補，改用匯出檔的金額並記下來源</figcaption></figure>
+<p>回填後的比對結果：</p>
+<div class="hl"><pre><span></span><code>+-----------+--------------+--------+--------------+--------------+
+| 訂單數    | 完全相同     | 不同   | 回填合計     | 匯出合計     |
++-----------+--------------+--------+--------------+--------------+
+|       120 |          120 |      0 |    240572.00 |       240572 |
++-----------+--------------+--------+--------------+--------------+
+</code></pre></div>
+
+<p>120 張全部相同，回填合計 240,572 元，和 10 月交給會計的一致。新的月報不再 <code>JOIN</code> 商品表，只讀訂單上存好的金額：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">orders</span><span class="p">,</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="n">subtotal</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">subtotal</span><span class="p">,</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="n">tax_amount</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">tax</span><span class="p">,</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="n">total</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">total</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">orders</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">created_at</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="s1">'2026-09-01'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">created_at</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="s1">'2026-10-01'</span><span class="p">;</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>+--------+-----------+----------+-----------+
+| orders | subtotal  | tax      | total     |
++--------+-----------+----------+-----------+
+|    120 | 229100.00 | 11472.00 | 240572.00 |
++--------+-----------+----------+-----------+
+</code></pre></div>
+
+<p>這個示範剛好有備份、有逐張的匯出檔，所以補得回來。如果兩樣都沒有，就只能找其他來源（收據存根、金流平台的交易紀錄），補不到的訂單要在 <code>amount_source</code> 標出來，讓之後看報表的人知道哪些數字是推回來的。</p>
+<h2>每天跑一次的一致性檢查</h2>
+<p>金額存下來之後，多了一種可能：有人直接改了資料庫裡的某個數字。用訂單上記錄的稅率和規則重算一次，和存下來的值比對：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">order_no</span><span class="p">,</span>
+<span class="w">       </span><span class="n">o</span><span class="p">.</span><span class="n">subtotal</span><span class="p">,</span><span class="w">   </span><span class="n">x</span><span class="p">.</span><span class="n">items_sum</span><span class="p">,</span>
+<span class="w">       </span><span class="n">o</span><span class="p">.</span><span class="n">tax_amount</span><span class="p">,</span><span class="w"> </span><span class="n">ROUND</span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">subtotal</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">tax_rate</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">tax_recalc</span><span class="p">,</span>
+<span class="w">       </span><span class="n">x</span><span class="p">.</span><span class="n">bad_lines</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="n">o</span>
+<span class="k">JOIN</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="n">order_id</span><span class="p">,</span>
+<span class="w">             </span><span class="k">SUM</span><span class="p">(</span><span class="n">line_amount</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">items_sum</span><span class="p">,</span>
+<span class="w">             </span><span class="k">SUM</span><span class="p">(</span><span class="n">line_amount</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">ROUND</span><span class="p">(</span><span class="n">unit_price</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">qty</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">bad_lines</span>
+<span class="w">      </span><span class="k">FROM</span><span class="w"> </span><span class="n">order_items</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">order_id</span><span class="p">)</span><span class="w"> </span><span class="n">x</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">order_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">subtotal</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">items_sum</span>
+<span class="w">   </span><span class="k">OR</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">tax_amount</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">ROUND</span><span class="p">(</span><span class="n">o</span><span class="p">.</span><span class="n">subtotal</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">tax_rate</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+<span class="w">   </span><span class="k">OR</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">bad_lines</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+</code></pre></div>
+
+<p>正常時沒有任何結果。示範把 S12-0001 第 2 行的金額直接改成 440 元，再跑一次：</p>
+<div class="hl"><pre><span></span><code>+----------+----------+-----------+------------+------------+-----------+
+| order_no | subtotal | items_sum | tax_amount | tax_recalc | bad_lines |
++----------+----------+-----------+------------+------------+-----------+
+| S12-0001 |   765.00 |    755.00 |      38.00 |         38 |         1 |
++----------+----------+-----------+------------+------------+-----------+
+</code></pre></div>
+
+<p>小計和明細加總對不上，而且有 1 行的金額和「單價 × 數量」不同，直接指到被改的那一行。這支查詢只寫了規則 <code>2026-v1</code> 的算法；之後新增規則版本時，檢查也要跟著依 <code>pricing_rule</code> 分開算。</p>
+<h2>結論</h2>
+<p>這次的 6 萬元差額，沒有任何一筆訂單被改過，是「金額每次用現在的價格重算」這個設計，碰上了調價和刪除商品：</p>
+<ul>
+<li><strong>查差額先找當時的輸出。</strong> 逐張的匯出檔比總數有用得多；原本的 <code>JOIN</code> 換成 <code>LEFT JOIN</code>，被刪掉的明細才看得到。</li>
+<li><strong>成立當下的數字存在訂單上。</strong> 單價、品名、稅率、每行金額、稅額、總額都存；重算只用來檢查。</li>
+<li><strong>金額與比率用 <code>DECIMAL</code>，並寫明幣別。</strong> <code>FLOAT</code> 的 0.05 和 0.05 不相等；<code>DECIMAL</code> 多出的小數會被默默捨入，捨入要自己先做。</li>
+<li><strong>捨入規則只放一個地方，訂單記下用的是哪一版。</strong></li>
+<li><strong>商品下架用旗標，明細加外鍵。</strong> 讓資料庫擋住「刪掉就連帶改變歷史」的操作。</li>
+<li><strong>補舊資料要能驗證。</strong> 用備份補、用當時的匯出檔對，補不到的標出來源。</li>
+</ul>
+<p>如果你的系統也有「同一份報表，不同時間跑出來不一樣」的情況，問達工作室可以先拿當時留下的輸出逐筆比對，找出是哪些資料在背後變了，再決定資料表要怎麼改、舊資料怎麼補。</p>
+<blockquote>
+<p>本文的 SQL（舊月報、匯出檔比對、浮點數欄位清單與 <code>FLOAT</code> 稅率的比較、新資料表、<code>place_order</code> 預存程序、調價後的明細查詢、外鍵與 <code>CHECK</code> 的錯誤、<code>DECIMAL</code> 超出小數位數的 Note（暫存表與 InnoDB 資料表都測過）、回填與驗證、新月報、一致性檢查）都在 Ubuntu 24.04、MariaDB 10.11.14 實際執行過，輸出與文中相同；錯誤訊息省略了 mariadb 用戶端加上的「at line N」，過長的一行有換行，比對結果圖是把終端機輸出重排成圖片並加上千分位，數字未更動。示範資料由 Python 程式用固定亂數種子產生；<code>place_order</code> 是節錄，完整程序另外包含交易、取得稅率與建立訂單主檔。新舊設計示意圖與欄位對照圖是設計整理，不是執行結果。稅額的計算方式是示範用的外加稅，實際規則需與會計確認。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
