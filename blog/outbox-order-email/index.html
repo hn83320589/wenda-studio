@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>收到確認信卻查不到訂單，把寄信搬出交易後又變成有訂單沒信：用 outbox 表讓訂單和通知信對得上｜問達工作室</title>
+<meta name="description" content="寄確認信寫在下單的交易裡，後面的步驟失敗、交易 rollback，信卻已經寄出；寄信服務逾時，訂單還會跟著不成立。把寄信搬到 commit 之後，又變成訂單成立但信沒寄出、也沒人補寄。這篇用一個示範情境說明兩種寫法各會錯在哪裡，改用 outbox 表在同一個交易裡記下「要寄的信」、由背景程式寄出與重試，以及兩個背景程式同時跑、寄到一半當掉時怎麼避免重複寄送。文中 PHP 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:title" content="收到確認信卻查不到訂單，把寄信搬出交易後又變成有訂單沒信：用 outbox 表讓訂單和通知信對得上｜問達工作室">
+<meta property="og:description" content="寄確認信寫在下單的交易裡，後面的步驟失敗、交易 rollback，信卻已經寄出；寄信服務逾時，訂單還會跟著不成立。把寄信搬到 commit 之後，又變成訂單成立但信沒寄出、也沒人補寄。這篇用一個示範情境說明兩種寫法各會錯在哪裡，改用 outbox 表在同一個交易裡記下「要寄的信」、由背景程式寄出與重試，以及兩個背景程式同時跑、寄到一半當掉時怎麼避免重複寄送。文中 PHP 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/outbox-order-email/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>收到確認信卻查不到訂單，把寄信搬出交易後又變成有訂單沒信：用 outbox 表讓訂單和通知信對得上</h1>
+<div class="meta"><span>2026-12-14</span><span>開發實作</span></div>
+<p>網店的客服在同一週接到兩種完全相反的抱怨。</p>
+<p>第一種：「我收到『訂單已成立』的信，登入會員卻查不到這張訂單。」第二種：「我付款成功了，一直沒收到確認信，以為沒成功，又下了一次。」</p>
+<p>工程師先查第一種，發現下單程式把寄確認信寫在資料庫交易裡：信寄出去之後，後面寫入付款紀錄的步驟失敗，整個交易 rollback，訂單不見了，信卻收不回來。於是把寄信搬到 commit 之後。第一種抱怨確實沒了，但寄信服務有一段時間連線逾時，那段期間成立的訂單全都沒有信，也沒有任何地方記著要補寄。</p>
+<p>這兩種錯是同一個原因：<strong>訂單寫在資料庫，信是另一個系統寄的，沒有一個交易能同時包住兩邊。</strong> 這篇示範怎麼用對帳把兩種錯找出來，再改成 outbox 表，讓「訂單成立」和「要寄一封信」在同一個交易裡一起成立或一起取消。</p>
+<p>以下的商店、訂單編號、信箱與時間都是虛構的示範情境。文中的 PHP 與 SQL 都在 Ubuntu 24.04、PHP 8.3.6、MariaDB 10.11.14 實際執行過，輸出與文中相同。寄信服務是示範用的假服務：「寄出」的信會用另一條連線寫進一張 <code>mailbox</code> 表，代表寄信服務那邊的寄送紀錄，不受下單交易影響，就像真的寄出去就收不回來。</p>
+<h2>先對帳：訂單表和寄送紀錄，用訂單編號對</h2>
+<p>客服的抱怨只能說明「有問題」，不知道有幾筆、是哪幾筆。第一步是把寄信服務的寄送紀錄匯出來，和訂單表用同一個鍵對。示範裡每封確認信都帶一個 <code>message_key</code>，格式是 <code>order-訂單編號-confirm</code>：</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- 訂單表 vs 寄信服務的寄送紀錄</span>
+<span class="k">SELECT</span>
+<span class="w">  </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">orders</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">訂單</span><span class="p">,</span>
+<span class="w">  </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="k">DISTINCT</span><span class="w"> </span><span class="n">message_key</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">mailbox</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">寄出</span><span class="p">,</span>
+<span class="w">  </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="n">o</span>
+<span class="w">     </span><span class="k">WHERE</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">mailbox</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">message_key</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CONCAT</span><span class="p">(</span><span class="s1">'order-'</span><span class="p">,</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="s1">'-confirm'</span><span class="p">)))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">有訂單沒信</span><span class="p">,</span>
+<span class="w">  </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="k">DISTINCT</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">message_key</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">mailbox</span><span class="w"> </span><span class="n">m</span>
+<span class="w">     </span><span class="k">WHERE</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">message_key</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">CONCAT</span><span class="p">(</span><span class="s1">'order-'</span><span class="p">,</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="s1">'-confirm'</span><span class="p">)))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">有信沒訂單</span><span class="p">,</span>
+<span class="w">  </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="k">DISTINCT</span><span class="w"> </span><span class="n">message_key</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">mailbox</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">重複寄送</span>
+</code></pre></div>
+
+<p>五個數字各代表一種狀況：「有信沒訂單」是第一種抱怨，「有訂單沒信」是第二種，「重複寄送」等一下改寫法時會用到。如果你的寄信紀錄裡沒有訂單編號，至少要有收件人和寄出時間，才能和訂單的信箱、成立時間對；兩邊完全對不起來的話，要先在信件裡加上可以追溯的編號，之後才查得了。</p>
+<p>示範程式用同一組條件跑每一種寫法：下 100 張訂單（1001～1100），其中 4 張（1012、1037、1063、1088）在寫入付款紀錄時失敗；下 1041～1055 這 15 張訂單的期間，寄信服務連線逾時。</p>
+<h2>原本的寫法：在交易裡寄信</h2>
+<div class="hl"><pre><span></span><code><span class="x">// 寫法 1：在交易裡寄信</span>
+<span class="x">function place_v1(PDO $pdo, FakeMailer $mailer, array $o): string {</span>
+<span class="x">    $pdo-&gt;beginTransaction();</span>
+<span class="x">    try {</span>
+<span class="x">        insert_order($pdo, $o);</span>
+<span class="x">        $mailer-&gt;send("order-{$o['id']}-confirm", $o['email'], "訂單 {$o['id']} 已成立");</span>
+<span class="x">        insert_payment($pdo, $o);                       // 寄完信之後的步驟失敗 → rollback，但信已經寄出</span>
+<span class="x">        $pdo-&gt;commit();</span>
+<span class="x">        return '成立';</span>
+<span class="x">    } catch (Throwable $e) {</span>
+<span class="x">        $pdo-&gt;rollBack();                               // 寄信失敗也會走到這裡 → 訂單跟著不成立</span>
+<span class="x">        return '失敗：' . $e-&gt;getMessage();</span>
+<span class="x">    }</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<p>跑出來的結果：</p>
+<div class="hl"><pre><span></span><code>$ php demo.php v1
+寫法 1｜100 張訂單：失敗：SMTP 連線逾時 × 15　失敗：寫入付款紀錄失敗 × 4　成立 × 81　
+對帳｜訂單 81｜寄出 85｜有訂單沒信 0｜有信沒訂單 4｜重複寄送 0
+</code></pre></div>
+
+<p>這個寫法一次出兩種錯：</p>
+<ul>
+<li><strong>有信沒訂單 4 筆。</strong> 付款紀錄寫入失敗的 4 張訂單被 rollback，但信在那之前就寄出了。</li>
+<li><strong>寄信服務一逾時，訂單就成立不了。</strong> 1041～1055 這 15 位客人明明可以下單，只因為確認信寄不出去，整張訂單被取消。確認信只是通知，卻讓下單功能跟著寄信服務一起停擺。</li>
+</ul>
+<p>還有一個示範沒量到、但正式環境會遇到的代價：真實的 SMTP 逾時常常要等好幾秒以上，這段時間交易一直開著，鎖住的資料列（例如<a href="https://hn83320589.github.io/wenda-studio/blog/prevent-overselling/">扣庫存那一列</a>）其他人都在排隊。</p>
+<figure><img src="fig-1.svg" alt="寫法 1 的兩種失敗：信寄出後交易 rollback，信收不回來；寄信逾時則讓整張訂單被取消" loading="lazy"><figcaption>寫法 1 的兩種失敗：信寄出後交易 rollback，信收不回來；寄信逾時則讓整張訂單被取消</figcaption></figure>
+<h2>搬到 commit 之後：換成另一種錯</h2>
+<p>直覺的修法是先 commit，成功了再寄信，寄信失敗就記一行 log：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 寫法 2：commit 之後才寄信（節錄）</span>
+<span class="x">    try {</span>
+<span class="x">        $mailer-&gt;send("order-{$o['id']}-confirm", $o['email'], "訂單 {$o['id']} 已成立");</span>
+<span class="x">        return '成立';</span>
+<span class="x">    } catch (Throwable $e) {</span>
+<span class="x">        error_log("訂單 {$o['id']} 通知信寄送失敗：" . $e-&gt;getMessage(), 3, '/dev/null');</span>
+<span class="x">        return '成立，信沒寄出';                        // 只留一行 log，之後沒有人會補寄</span>
+<span class="x">    }</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>$ php demo.php v2
+寫法 2｜100 張訂單：失敗：寫入付款紀錄失敗 × 4　成立 × 81　成立，信沒寄出 × 15　
+對帳｜訂單 96｜寄出 81｜有訂單沒信 15｜有信沒訂單 0｜重複寄送 0
+</code></pre></div>
+
+<p>有信沒訂單變成 0，寄信逾時也不再影響下單，96 張該成立的訂單都成立了。但逾時那段期間的 15 張訂單沒有信，而且除了一行 log，沒有任何地方記著「這 15 封還沒寄」。示範裡寄信失敗有被 <code>catch</code> 住；如果沒有，客人會在訂單已經成立的情況下看到錯誤頁，這正是第二種抱怨「以為沒成功又下了一次」的來源（這個情況示範程式沒有另外跑）。</p>
+<p>另一個寫法 2 擋不住的情況：commit 完、寄信之前，程式剛好被重啟或當掉，信一樣不會寄，連 log 都沒有。</p>
+<h2>outbox：同一個交易裡只「記下要寄的信」</h2>
+<p>問題的核心是寄信沒辦法 rollback。那就不要在下單時寄，改成在同一個交易裡寫一列「待寄的信」到 outbox 表，由另一支背景程式負責真的寄出去。訂單和這一列在同一個資料庫、同一個交易裡，要嘛一起成立，要嘛一起取消。</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">outbox</span><span class="w"> </span><span class="p">(</span>
+<span class="w">    </span><span class="n">id</span><span class="w">              </span><span class="nb">BIGINT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">    </span><span class="n">message_key</span><span class="w">     </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">UNIQUE</span><span class="p">,</span><span class="w">          </span><span class="c1">-- 例如 order-1001-confirm</span>
+<span class="w">    </span><span class="n">kind</span><span class="w">            </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span><span class="w">  </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">                  </span><span class="c1">-- 訊息種類：order_confirm……</span>
+<span class="w">    </span><span class="n">payload</span><span class="w">         </span><span class="n">JSON</span><span class="w">         </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">                  </span><span class="c1">-- 寄信需要的資料</span>
+<span class="w">    </span><span class="n">status</span><span class="w">          </span><span class="n">ENUM</span><span class="p">(</span><span class="s1">'pending'</span><span class="p">,</span><span class="s1">'sending'</span><span class="p">,</span><span class="s1">'sent'</span><span class="p">,</span><span class="s1">'failed'</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="s1">'pending'</span><span class="p">,</span>
+<span class="w">    </span><span class="n">attempts</span><span class="w">        </span><span class="nb">INT</span><span class="w">          </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">    </span><span class="n">next_attempt_at</span><span class="w"> </span><span class="n">DATETIME</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w">  </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="n">NOW</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span>
+<span class="w">    </span><span class="n">locked_until</span><span class="w">    </span><span class="n">DATETIME</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w">  </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">last_error</span><span class="w">      </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">255</span><span class="p">)</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">created_at</span><span class="w">      </span><span class="n">DATETIME</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w">  </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="n">NOW</span><span class="p">(</span><span class="mi">3</span><span class="p">),</span>
+<span class="w">    </span><span class="n">sent_at</span><span class="w">         </span><span class="n">DATETIME</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="w">  </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="k">KEY</span><span class="w"> </span><span class="n">ix_due</span><span class="w"> </span><span class="p">(</span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="n">next_attempt_at</span><span class="p">)</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>幾個欄位的用意：<code>message_key</code> 加唯一鍵，同一張訂單的確認信只會有一列；<code>attempts</code>、<code>next_attempt_at</code>、<code>last_error</code> 給重試用；<code>locked_until</code> 是背景程式認領時用的，下面會說明。</p>
+<p>下單程式只多了一個 <code>INSERT</code>：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 寫法 3：outbox——同一個交易裡只「記下要寄的信」，由背景程式去寄</span>
+<span class="x">function place_v3(PDO $pdo, FakeMailer $mailer, array $o): string {</span>
+<span class="x">    $pdo-&gt;beginTransaction();</span>
+<span class="x">    try {</span>
+<span class="x">        insert_order($pdo, $o);</span>
+<span class="x">        $pdo-&gt;prepare("INSERT INTO outbox (message_key, kind, payload) VALUES (?, 'order_confirm', ?)")</span>
+<span class="x">            -&gt;execute([</span>
+<span class="x">                "order-{$o['id']}-confirm",</span>
+<span class="x">                json_encode(['email' =&gt; $o['email'], 'subject' =&gt; "訂單 {$o['id']} 已成立"], JSON_UNESCAPED_UNICODE),</span>
+<span class="x">            ]);</span>
+<span class="x">        insert_payment($pdo, $o);                       // 失敗 → 訂單與 outbox 那一列一起 rollback</span>
+<span class="x">        $pdo-&gt;commit();</span>
+<span class="x">        return '成立';</span>
+<span class="x">    } catch (Throwable $e) {</span>
+<span class="x">        $pdo-&gt;rollBack();</span>
+<span class="x">        return '失敗：' . $e-&gt;getMessage();</span>
+<span class="x">    }</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<h2>背景程式：認領、寄出、標記，失敗就延後重試</h2>
+<p>背景程式每隔一段時間做一輪：找出到期的訊息、先認領、寄出、標記為已寄；寄失敗就把 <code>attempts</code> 加 1，延後再試。</p>
+<div class="hl"><pre><span></span><code><span class="x">// 認領：鎖住到期的列並改成 sending，SKIP LOCKED 讓另一個背景程式直接跳過已被鎖住的列</span>
+<span class="x">function claim(PDO $pdo, int $limit, int $lockSeconds): array {</span>
+<span class="x">    $pdo-&gt;beginTransaction();</span>
+<span class="x">    $rows = $pdo-&gt;query(</span>
+<span class="x">        "SELECT id, message_key, payload, attempts FROM outbox</span>
+<span class="x">          WHERE (status = 'pending' AND next_attempt_at &lt;= NOW(3))</span>
+<span class="x">             OR (status = 'sending' AND locked_until &lt; NOW(3))     -- 寄到一半當掉、鎖已過期的</span>
+<span class="x">          ORDER BY id LIMIT $limit</span>
+<span class="x">          FOR UPDATE SKIP LOCKED")-&gt;fetchAll();</span>
+<span class="x">    if ($rows) {</span>
+<span class="x">        $ids = implode(',', array_map('intval', array_column($rows, 'id')));</span>
+<span class="x">        $pdo-&gt;exec("UPDATE outbox SET status = 'sending', locked_until = NOW(3) + INTERVAL $lockSeconds SECOND</span>
+<span class="x">                     WHERE id IN ($ids)");</span>
+<span class="x">    }</span>
+<span class="x">    $pdo-&gt;commit();                                     // 認領完就 commit，寄信時不握著鎖</span>
+<span class="x">    return $rows;</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<p>寄送失敗時的處理（節錄自 <code>work_once</code>）：</p>
+<div class="hl"><pre><span></span><code><span class="x">            $attempts = $r['attempts'] + 1;</span>
+<span class="x">            $status   = $attempts &gt;= MAX_ATTEMPTS ? 'failed' : 'pending';   // failed 要有人收到警示</span>
+<span class="x">            $delay    = min(2 ** $attempts, 300);                           // 2、4、8……秒，最多 5 分鐘</span>
+<span class="x">            $pdo-&gt;prepare("UPDATE outbox SET status = ?, attempts = ?, last_error = ?, locked_until = NULL,</span>
+<span class="x">                                  next_attempt_at = NOW(3) + INTERVAL ? SECOND WHERE id = ?")</span>
+<span class="x">                -&gt;execute([$status, $attempts, mb_substr($e-&gt;getMessage(), 0, 255), $delay, $r['id']]);</span>
+</code></pre></div>
+
+<p><code>MAX_ATTEMPTS</code> 在示範裡是 8。延後的秒數一次比一次長，寄信服務短暫故障時很快就會補上，長時間故障也不會每秒一直打過去。</p>
+<p>同樣的 100 張訂單、同樣的失敗條件，示範裡背景程式在每張訂單之後輪詢一次，下單結束後每秒輪詢一次：</p>
+<div class="hl"><pre><span></span><code>$ php demo.php v3
+寫法 3｜100 張訂單：失敗：寫入付款紀錄失敗 × 4　成立 × 96　
+下單結束時 outbox 還有 15 封待重試
+  第 2 秒輪詢：寄出 15、失敗 0
+對帳｜訂單 96｜寄出 96｜有訂單沒信 0｜有信沒訂單 0｜重複寄送 0
+</code></pre></div>
+
+<p>付款失敗的 4 張，訂單和待寄的信一起 rollback，不會有信；逾時期間的 15 封留在 outbox，寄信服務恢復後的第一次重試就寄出了。客人那端的差別是：確認信晚一點到，但不會收到假的確認信，也不會因為寄信服務故障而下不了單。</p>
+<figure><img src="fig-2.svg" alt="outbox 的流程：下單交易只寫資料庫；背景程式認領、寄出、標記，失敗就延後重試，超過次數改成 failed 並發警示" loading="lazy"><figcaption>outbox 的流程：下單交易只寫資料庫；背景程式認領、寄出、標記，失敗就延後重試，超過次數改成 failed 並發警示</figcaption></figure>
+<h2>兩個背景程式同時跑：不先認領，每封信都寄兩次</h2>
+<p>背景程式為了不中斷，常常會開兩個，或是部署新版時新舊版本重疊一段時間。如果背景程式只是「查出 pending 的列 → 寄 → 改成 sent」，兩個程式會查到同一批列。示範讓兩個背景程式同時處理 200 封待寄的信，每封寄送約 2 毫秒：</p>
+<div class="hl"><pre><span></span><code>$ php demo.php race naive
+兩個背景程式、200 封、直接查 pending｜訂單 200｜寄出 200｜有訂單沒信 0｜有信沒訂單 0｜重複寄送 200
+$ php demo.php race claim
+兩個背景程式、200 封、先認領（SKIP LOCKED）｜訂單 200｜寄出 200｜有訂單沒信 0｜有信沒訂單 0｜重複寄送 0
+</code></pre></div>
+
+<p>直接查 pending 的版本，200 封幾乎每封都寄了兩次（同樣的測試跑了 5 次，重複 198～200 封）；先認領的版本跑了 6 次都是 0。</p>
+<p>認領的關鍵是 <code>FOR UPDATE SKIP LOCKED</code>：第一個程式鎖住的列，第二個程式不等待、直接跳過去拿下一批，兩邊不會拿到同一列。認領完立刻改成 <code>sending</code> 並 commit，寄信時不握著資料庫的鎖。<code>SKIP LOCKED</code> 在 MariaDB 10.6、MySQL 8.0 之後才有；本文只在 MariaDB 10.11 實測。如果資料庫版本比較舊，可以改用<a href="https://hn83320589.github.io/wenda-studio/blog/prevent-overselling/">條件式 UPDATE</a> 認領：<code>UPDATE ... SET status = 'sending' WHERE id = ? AND status = 'pending'</code>，受影響列數是 1 才算認領成功（這個替代寫法沒有在本文環境執行）。</p>
+<h2>寄完還沒標記就當掉：outbox 保證的是「至少一次」</h2>
+<p>剩下一個空檔：信寄出去了，背景程式在改成 <code>sent</code> 之前當掉。示範讓背景程式寄完第 3 封就結束，再啟動一個新的背景程式：</p>
+<div class="hl"><pre><span></span><code>$ php demo.php crash
+背景程式當掉後：sending 8、sent 2
+重新啟動的背景程式：寄出 8
+對帳｜訂單 10｜寄出 10｜有訂單沒信 0｜有信沒訂單 0｜重複寄送 1
+</code></pre></div>
+
+<p>當掉時，前 2 封已標記；第 3 封寄出了但還是 <code>sending</code>；第 4～10 封認領了還沒寄。等 <code>locked_until</code> 過期，新的背景程式把這 8 封重新認領、寄出，10 封全部送達，但第 3 封寄了兩次。</p>
+<p>這是 outbox 的本質：<strong>它保證每封信至少寄一次，沒辦法保證剛好一次。</strong> 寄信和改狀態是兩件事，中間的空檔不會消失，只能縮小和處理：</p>
+<ul>
+<li><strong><code>locked_until</code> 要比最慢的一次寄送更長。</strong> 示範用 2 秒是為了跑得快；鎖的時間太短，信還在寄，另一個背景程式就會把它當成「當掉了」重新認領。</li>
+<li><strong>把 <code>message_key</code> 帶給接收端。</strong> 寄信服務如果支援用自訂編號去重，就把這個值傳過去；不支援的話，一封重複的確認信，代價遠比一封沒收到的小。</li>
+<li><strong>不能重複的動作，由接收端去重。</strong> 如果 outbox 送出去的是「發點數」「通知倉庫出貨」這種做兩次會出事的事，接收端要用同一個鍵擋住第二次，做法和<a href="https://hn83320589.github.io/wenda-studio/blog/idempotency-key-double-submit/">冪等鍵防重複送出</a>相同。</li>
+</ul>
+<figure><img src="fig-3.png" alt="實際執行結果：寫法 1 有信沒訂單、寫法 2 有訂單沒信；outbox 兩者都是 0。兩個背景程式不先認領就重複寄送 200 封，寄完當掉則重複 1 封" loading="lazy"><figcaption>實際執行結果：寫法 1 有信沒訂單、寫法 2 有訂單沒信；outbox 兩者都是 0。兩個背景程式不先認領就重複寄送 200 封，寄完當掉則重複 1 封</figcaption></figure>
+<h2>上線前要一起補的事</h2>
+<p>outbox 表上線之後，「信有沒有寄」從看不見變成查得到，但還要有人看：</p>
+<ul>
+<li><strong><code>failed</code> 要通知到人。</strong> 重試到上限還寄不出去的信，通常是信箱錯誤或寄信服務的設定有問題，要有人處理，不能只留在表裡。</li>
+<li><strong>盯兩個數字：待寄的數量、最舊一封待寄的建立時間。</strong> 背景程式停了，這兩個數字會一直往上長；比起等客人來抱怨，這是最早看得到的訊號。</li>
+<li><strong>已寄出的列定期清理或封存。</strong> outbox 會一直長大，<code>sent</code> 的列保留一段時間供查詢後就可以移走。</li>
+<li><strong>舊的「有訂單沒信」要補嗎，先問客服。</strong> 用上面的對帳查詢可以列出歷史上漏寄的訂單，但幾天前的訂單突然收到「訂單已成立」，客人可能會更困惑；補寄前先和客服確認信件內容。</li>
+</ul>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>寄信沒辦法 rollback。</strong> 只要寄信和寫資料庫分屬兩個系統，任何一種先後順序都會留下一個空檔：先寄，可能有信沒訂單；後寄，可能有訂單沒信。</li>
+<li><strong>先用對帳把錯誤變成數字。</strong> 訂單表和寄送紀錄用同一個鍵對，「有信沒訂單」「有訂單沒信」「重複寄送」各幾筆，改寫法前後都用同一組數字比。</li>
+<li><strong>outbox 把空檔搬到可以重試的地方。</strong> 下單交易只寫資料庫，要寄的信和訂單一起成立或取消；寄信交給背景程式，失敗就延後重試。</li>
+<li><strong>背景程式要先認領再寄。</strong> 不認領，兩個背景程式就會重複寄送；<code>FOR UPDATE SKIP LOCKED</code> 或條件式 UPDATE 都可以讓一列只被一個程式拿到。</li>
+<li><strong>接受「至少一次」，並替重複做好準備。</strong> 確認信重複可以接受；不能重複的動作，由接收端用同一個鍵去重。</li>
+</ul>
+<p>如果你的系統也有「成立之後寄通知、呼叫另一個系統」的功能，而且偶爾對不上，問達工作室可以先幫你把兩邊的紀錄對出來，看清楚是哪一種錯、有幾筆，再一起決定要不要改成 outbox、背景程式怎麼部署。</p>
+<blockquote>
+<p>本文的三種下單寫法、outbox 背景程式、兩個背景程式同時寄送的測試、背景程式當掉的測試（PHP 8.3.6）與資料表、對帳查詢（MariaDB 10.11.14），都在 Ubuntu 24.04 沙盒上實際執行過，文中的輸出與實際輸出相同；結果圖是把終端機輸出重排成圖片，文字未更動（每行最後的全形空白省略）。寄信服務是示範用的假服務，以資料表模擬寄送紀錄與逾時；付款紀錄寫入失敗以丟出例外模擬；寫法 2 與 <code>work_once</code> 的程式碼是節錄。「直接查 pending」的重複數在 5 次執行中介於 198～200。MySQL 8.0 的 <code>SKIP LOCKED</code>、條件式 UPDATE 的認領寫法、沒有 <code>catch</code> 時的錯誤頁、正式環境 SMTP 逾時的等待時間，都沒有在本文環境實際執行。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
