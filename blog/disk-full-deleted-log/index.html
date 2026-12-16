@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上傳商品圖一直失敗，刪掉最大的 log 檔後磁碟還是 100%：磁碟滿了的三個坑，和一支每小時檢查的小腳本｜問達工作室</title>
+<meta name="description" content="磁碟滿了，刪掉最大的 log 檔，df 卻還是 100%；設了 logrotate，隔天 app.log 是 0 bytes，空間卻繼續少；某天 df 只用了一半，還是出現 No space left on device。這篇用一個示範情境把三種情況實際重現：已刪除但還開著的檔案、輪替後程式還在寫舊檔、inode 用完，並附一支同時檢查三件事的 bash 小腳本。">
+<meta property="og:title" content="上傳商品圖一直失敗，刪掉最大的 log 檔後磁碟還是 100%：磁碟滿了的三個坑，和一支每小時檢查的小腳本｜問達工作室">
+<meta property="og:description" content="磁碟滿了，刪掉最大的 log 檔，df 卻還是 100%；設了 logrotate，隔天 app.log 是 0 bytes，空間卻繼續少；某天 df 只用了一半，還是出現 No space left on device。這篇用一個示範情境把三種情況實際重現：已刪除但還開著的檔案、輪替後程式還在寫舊檔、inode 用完，並附一支同時檢查三件事的 bash 小腳本。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/disk-full-deleted-log/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>上傳商品圖一直失敗，刪掉最大的 log 檔後磁碟還是 100%：磁碟滿了的三個坑，和一支每小時檢查的小腳本</h1>
+<div class="meta"><span>2026-12-16</span><span>維護與預防</span></div>
+<p>週三早上，負責上架的同事說後台上傳商品圖一直失敗，畫面只寫「上傳失敗」。登入主機一看，網站的錯誤紀錄裡是這一行：</p>
+<div class="hl"><pre><span></span><code>No space left on device
+</code></pre></div>
+
+<p>磁碟滿了。往下查，原因不難找：網站上線時 log 等級留在 <code>DEBUG</code>，也沒有設定輪替，一個 <code>app.log</code> 默默長了好幾週。有人把它刪掉，以為結案了，結果 <code>df</code> 一看，還是 100%。</p>
+<p>這篇整理磁碟「滿了」時最常卡住人的三個坑：</p>
+<ol>
+<li><strong>刪掉檔案，空間沒有回來</strong></li>
+<li><strong>設了輪替，程式還在寫舊檔</strong></li>
+<li><strong>空間還有一半，卻一樣說磁碟滿了</strong></li>
+</ol>
+<p>最後附一支每小時跑一次的小腳本，把這三件事一起檢查。</p>
+<p>以下的系統、路徑、檔名、時間都是虛構的示範情境。文中的指令與輸出都是在 Ubuntu 24.04 沙盒裡實際執行的結果；為了能重現，磁碟縮成 20 MB、inode 上限 2,000 個，正式主機的數字會大得多。</p>
+<h2>示範環境：一支一直開著 log 檔的「網站」</h2>
+<p>網站本身用一支 bash 小程式模擬。它的行為和很多服務一樣：啟動時開啟 log 檔一次，之後一直用同一個檔案代號（file descriptor）往後寫；收到 <code>HUP</code> 訊號時重新開檔。</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/bin/bash</span>
+<span class="c1"># shop-web：模擬網站程式，啟動時開啟 log 檔，之後每 5 秒寫入約 1 MB 的 DEBUG 紀錄</span>
+<span class="nv">LOG</span><span class="o">=</span><span class="nv">$1</span><span class="p">;</span><span class="w"> </span><span class="nv">CHUNK</span><span class="o">=</span><span class="nv">$2</span>
+<span class="nb">exec</span><span class="w"> </span><span class="m">3</span>&gt;&gt;<span class="s2">"</span><span class="nv">$LOG</span><span class="s2">"</span><span class="w">                  </span><span class="c1"># 開檔一次，之後一直用同一個檔案代號（fd 3）寫入</span>
+<span class="nb">trap</span><span class="w"> </span><span class="s1">'exec 3&gt;&gt;"$LOG"'</span><span class="w"> </span>HUP<span class="w">       </span><span class="c1"># 收到 HUP 訊號時重新開啟 log 檔</span>
+<span class="k">while</span><span class="w"> </span>:<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span>cat<span class="w"> </span><span class="s2">"</span><span class="nv">$CHUNK</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="p">&amp;</span><span class="m">3</span><span class="w"> </span><span class="m">3</span>&gt;<span class="p">&amp;</span>-<span class="w"> </span><span class="m">2</span>&gt;/dev/null
+<span class="w">  </span>sleep<span class="w"> </span><span class="m">5</span><span class="w"> </span><span class="m">3</span>&gt;<span class="p">&amp;</span>-
+<span class="k">done</span>
+</code></pre></div>
+
+<p><code>/srv/shop</code> 是網站的資料磁碟，底下有 <code>log</code>、<code>uploads</code>（商品圖）、<code>sessions</code>（登入狀態）三個目錄。</p>
+<h2>先找出是誰把磁碟吃掉</h2>
+<p>磁碟滿了，第一步是 <code>df</code> 看使用率，第二步是 <code>du</code> 找出最大的目錄：</p>
+<div class="hl"><pre><span></span><code>$ df -h /srv/shop
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs            20M   20M     0 100% /srv/shop
+$ cp p1001.jpg /srv/shop/uploads/
+cp: error writing '/srv/shop/uploads/p1001.jpg': No space left on device
+$ du -xh --max-depth=1 /srv/shop | sort -h
+0   /srv/shop/sessions
+2.7M    /srv/shop/uploads
+18M /srv/shop/log
+20M /srv/shop
+$ ls -lh /srv/shop/log/
+total 18M
+-rw-r--r-- 1 root root 18M Dec 16 09:04 app.log
+</code></pre></div>
+
+<p><code>du</code> 的 <code>-x</code> 是只算同一個檔案系統，不會跑去算掛在底下的其他磁碟；<code>sort -h</code> 讓 <code>2.7M</code>、<code>18M</code> 這種帶單位的數字能正確排序。</p>
+<p>一眼就看出來：<code>app.log</code> 占了九成。</p>
+<h2>坑一：刪掉檔案，空間沒有回來</h2>
+<p>直覺的做法是直接刪掉：</p>
+<div class="hl"><pre><span></span><code>$ rm /srv/shop/log/app.log
+$ df -h /srv/shop
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs            20M   20M     0 100% /srv/shop
+$ du -sh /srv/shop
+2.7M    /srv/shop
+</code></pre></div>
+
+<p>檔案刪了，<code>df</code> 還是 100%。而且 <code>df</code> 說用了 20M，<code>du</code> 把所有看得到的檔案加起來只有 2.7M。<strong><code>df</code> 和 <code>du</code> 對不起來，就是這個坑的訊號。</strong></p>
+<p>原因是：在 Linux 上，<code>rm</code> 只是把檔名從目錄裡拿掉。只要還有程式開著這個檔案，資料就會留在磁碟上，直到最後一個開著它的程式把它關掉為止。網站程式啟動時就開了 <code>app.log</code>，一直沒關，所以空間一點都沒放出來。</p>
+<p><code>du</code> 是照目錄裡的檔名一個一個加，看不到這種已經沒有檔名的檔案；<code>df</code> 問的是整個檔案系統用了多少，所以看得到。</p>
+<figure><img src="fig-1.png" alt="實際執行結果：rm 之後，df 和 du 差了將近 17 MB，差額就是被網站程式開著、已經沒有檔名的 app.log" loading="lazy"><figcaption>實際執行結果：rm 之後，df 和 du 差了將近 17 MB，差額就是被網站程式開著、已經沒有檔名的 app.log</figcaption></figure>
+<h3>找出是哪個程式開著</h3>
+<p><code>lsof +L1</code> 列出「連結數小於 1」，也就是已經沒有檔名、但還被開著的檔案；<code>-a</code> 讓它只列 <code>/srv/shop</code> 上的：</p>
+<div class="hl"><pre><span></span><code>$ lsof -a +L1 /srv/shop
+COMMAND   PID USER   FD   TYPE DEVICE SIZE/OFF NLINK NODE NAME
+shop-web 1493 root    3w   REG   0,43 18206720     0   14 /srv/shop/log/app.log (deleted)
+</code></pre></div>
+
+<p>主機上沒有 <code>lsof</code> 時，直接看 <code>/proc</code> 也查得到：</p>
+<div class="hl"><pre><span></span><code>$ find /proc/[0-9]*/fd -lname '/srv/shop/*(deleted)' -printf '%p -&gt; %l\n' 2&gt;/dev/null
+/proc/1493/fd/3 -&gt; /srv/shop/log/app.log (deleted)
+</code></pre></div>
+
+<p><code>/proc/1493/fd/3</code> 的意思是：PID 1493 這個程式的第 3 號檔案代號，指向一個已經被刪除的 <code>app.log</code>。不管用哪個方法，都要用 root 執行，才看得到其他使用者的程式開著哪些檔案。</p>
+<h3>怎麼把空間拿回來</h3>
+<p>有兩個做法，通常兩個都要做：</p>
+<p><strong>先止血：透過 <code>/proc</code> 把那個檔案截斷成 0。</strong> 不用重啟程式，空間馬上回來：</p>
+<div class="hl"><pre><span></span><code>$ : &gt; /proc/1493/fd/3
+$ df -h /srv/shop
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs            20M  2.7M   18M  14% /srv/shop
+</code></pre></div>
+
+<p>但程式還是繼續往那個「沒有檔名」的檔案寫。過 11 秒再看，它又長回 2 MB 了，而且這些 log 你沒有任何方法用檔名打開來看：</p>
+<div class="hl"><pre><span></span><code>$ lsof -a +L1 /srv/shop
+COMMAND   PID USER   FD   TYPE DEVICE SIZE/OFF NLINK NODE NAME
+shop-web 1493 root    3w   REG   0,43  2000168     0   14 /srv/shop/log/app.log (deleted)
+</code></pre></div>
+
+<p><strong>再根治：讓程式重新開檔。</strong> 送 <code>HUP</code> 讓它重新開啟 <code>app.log</code>（這是模擬程式支援的方式；實際的服務要看它支援什麼，常見的是 <code>systemctl reload</code> 或重啟服務）。舊的檔案被關掉，空間才真的釋放，新的 <code>app.log</code> 也回到目錄裡：</p>
+<div class="hl"><pre><span></span><code>$ kill -HUP 1493
+（過了 6 秒）
+$ lsof -a +L1 /srv/shop
+$ ls -lh /srv/shop/log/
+total 980K
+-rw-r--r-- 1 root root 977K Dec 16 09:04 app.log
+$ df -h /srv/shop
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs            20M  3.6M   17M  18% /srv/shop
+</code></pre></div>
+
+<p><code>lsof</code> 沒有輸出，表示已經沒有「刪了還開著」的檔案。</p>
+<p>下次要清掉一個正在被寫的 log，<strong>一開始就用截斷，不要用 <code>rm</code></strong>：<code>: &gt; /srv/shop/log/app.log</code> 或 <code>truncate -s 0 /srv/shop/log/app.log</code>。檔名留著、內容清空，程式繼續寫同一個檔案，不會有看不見的空間被占住。要保留內容的話，先複製或壓縮到別的磁碟再截斷。</p>
+<h2>坑二：設了輪替，程式還在寫舊檔</h2>
+<p>清完之後，下一步是設定 logrotate，讓 log 每天換一個檔、舊的壓縮、只留 14 份。很常見的第一版長這樣：</p>
+<div class="hl"><pre><span></span><code>$ cat /etc/logrotate.d/shop
+/srv/shop/log/app.log {
+    daily
+    rotate 14
+    compress
+    missingok
+    notifempty
+    create 0644 root root
+}
+</code></pre></div>
+
+<p>手動強制輪替一次，看起來很正常：</p>
+<div class="hl"><pre><span></span><code>$ logrotate -f /etc/logrotate.d/shop
+$ ls -l /srv/shop/log/
+total 124
+-rw-r--r-- 1 root root      0 Dec 16 09:05 app.log
+-rw-r--r-- 1 root root 124977 Dec 16 09:05 app.log.1.gz
+</code></pre></div>
+
+<p>但過 11 秒再看，<code>app.log</code> 還是 0，網站明明一直在寫 log：</p>
+<div class="hl"><pre><span></span><code>$ ls -l /srv/shop/log/
+total 124
+-rw-r--r-- 1 root root      0 Dec 16 09:05 app.log
+-rw-r--r-- 1 root root 124977 Dec 16 09:05 app.log.1.gz
+$ lsof -a +L1 /srv/shop
+COMMAND   PID USER   FD   TYPE DEVICE SIZE/OFF NLINK NODE NAME
+shop-web 1620 root    3w   REG   0,43  4000336     0    5 /srv/shop/log/app.log.1 (deleted)
+</code></pre></div>
+
+<p>logrotate 做的事是：把 <code>app.log</code> 改名成 <code>app.log.1</code>、建一個新的空白 <code>app.log</code>、再把 <code>app.log.1</code> 壓縮成 <code>.gz</code> 並刪掉原檔。可是網站手上拿的還是原本那個檔案，改名不影響它，它就繼續往 <code>app.log.1</code> 寫；接著 <code>app.log.1</code> 被壓縮後刪掉，又變回坑一：<strong>一個看不到檔名、還在長大的檔案。</strong> 每天輪替一次，就多留一個。</p>
+<p>修正的方式有兩種，看程式支不支援「重新開檔」。</p>
+<p><strong>程式支援重新開檔：輪替後通知它，並延後一天壓縮。</strong></p>
+<div class="hl"><pre><span></span><code>$ cat /etc/logrotate.d/shop
+/srv/shop/log/app.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0644 root root
+    postrotate
+        pkill -HUP -x shop-web || true
+    endscript
+}
+</code></pre></div>
+
+<ul>
+<li><code>postrotate</code>：輪替完送 <code>HUP</code>，讓網站開新的 <code>app.log</code>。實際的服務改成它支援的指令，例如 <code>systemctl reload 服務名稱</code>。</li>
+<li><code>delaycompress</code>：這次輪替出來的 <code>app.log.1</code> 先不壓縮，下次輪替才壓。萬一程式收到通知前又寫了幾行，那幾行還在一個有檔名的檔案裡，不會被壓縮後刪掉。</li>
+</ul>
+<p>連續輪替兩次，結果是預期的樣子：<code>app.log</code> 持續在長，<code>app.log.1</code> 停住，更舊的壓縮成 <code>.gz</code>，也沒有「刪了還開著」的檔案：</p>
+<div class="hl"><pre><span></span><code>$ ls -l /srv/shop/log/
+total 4036
+-rw-r--r-- 1 root root 2000168 Dec 16 09:06 app.log
+-rw-r--r-- 1 root root 2000168 Dec 16 09:06 app.log.1
+-rw-r--r-- 1 root root  124977 Dec 16 09:05 app.log.2.gz
+$ lsof -a +L1 /srv/shop
+</code></pre></div>
+
+<p><strong>程式不支援重新開檔：用 <code>copytruncate</code>。</strong> logrotate 會先複製一份，再把原檔截斷，程式繼續寫同一個檔案。代價有三個：</p>
+<ul>
+<li>複製和截斷之間寫進來的幾行會遺失（logrotate 的說明文件有寫明，本文沒有實測遺失的情況）。</li>
+<li>輪替的當下需要多一份 log 的空間，磁碟快滿時才輪替，可能會複製失敗。</li>
+<li>程式必須用「附加模式」開檔。實測把模擬程式的 <code>exec 3&gt;&gt;</code> 改成 <code>exec 3&gt;</code>（不是附加模式），<code>copytruncate</code> 之後程式會從原本的位置繼續寫，檔案前面變成一段空洞：</li>
+</ul>
+<div class="hl"><pre><span></span><code>$ ls -ls /srv/shop/log
+total 2936
+ 980 -rw-r--r-- 1 root root 3000252 Dec 16 09:06 app.log
+1956 -rw-r--r-- 1 root root 2000168 Dec 16 09:06 app.log.1
+$ du -h --apparent-size /srv/shop/log/app.log
+2.9M    /srv/shop/log/app.log
+$ du -h /srv/shop/log/app.log
+980K    /srv/shop/log/app.log
+</code></pre></div>
+
+<p>截斷後只寫了約 1 MB，<code>ls</code> 卻顯示將近 3 MB，前面 2 MB 讀出來全是空字元。這種檔案拿去 <code>grep</code>、下載、備份都很麻煩。換回附加模式（<code>exec 3&gt;&gt;</code>）用同一個設定再測一次，截斷後的 <code>app.log</code> 是 1,000,084 bytes，和實際寫入的量一樣，沒有空洞。</p>
+<figure><img src="fig-2.png" alt="實際執行結果整理：同一支網站程式，三種輪替設定的差別" loading="lazy"><figcaption>實際執行結果整理：同一支網站程式，三種輪替設定的差別</figcaption></figure>
+<p>最後別忘了源頭：這個情境的 log 會長這麼快，是因為正式環境留著 <code>DEBUG</code> 等級，連每次查詢的參數都記下來。<strong>輪替是讓 log 不會無限長，把等級調回 <code>INFO</code> 或 <code>WARNING</code> 才是讓它不要長那麼快。</strong></p>
+<h2>坑三：空間還有一半，卻一樣說磁碟滿了</h2>
+<p>log 的問題解決一個月後，上傳又失敗了。這次錯誤訊息有一點不一樣：</p>
+<div class="hl"><pre><span></span><code>$ cp p1001.jpg /srv/shop/uploads/
+cp: cannot create regular file '/srv/shop/uploads/p1001.jpg': No space left on device
+$ df -h /srv/shop
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs            20M   12M  8.7M  57% /srv/shop
+</code></pre></div>
+
+<p>空間只用了 57%，卻說沒有空間。要看的是另一個數字：</p>
+<div class="hl"><pre><span></span><code>$ df -i /srv/shop
+Filesystem     Inodes IUsed IFree IUse% Mounted on
+tmpfs            2000  2000     0  100% /srv/shop
+</code></pre></div>
+
+<p>每個檔案（和目錄）都要占用一個 inode，用來記錄它的大小、權限、資料放在哪裡。inode 用完了，就算空間還很多，也建立不了新檔案。ext4 這類檔案系統的 inode 總數是格式化時就決定的，不會因為空間還有剩就自動增加。</p>
+<p>注意兩次錯誤訊息的差別：第一次是 <code>error writing</code>（檔案建得起來，寫到一半沒空間），這次是 <code>cannot create</code>（連檔案都建不起來）。在這兩次示範裡，這個差別剛好對應「空間滿」和「inode 滿」，可以當成一個先看哪個數字的線索。</p>
+<p>找出哪個目錄的檔案最多，用 <code>du --inodes</code>：</p>
+<div class="hl"><pre><span></span><code>$ du --inodes -x --max-depth=1 /srv/shop | sort -n
+2   /srv/shop/log
+10  /srv/shop/uploads
+1987    /srv/shop/sessions
+2000    /srv/shop
+$ ls /srv/shop/sessions | head -3
+sess_0005fbec3a2dc378f27037e034
+sess_002dfd9337701cdbfd701266aa
+sess_0040181ffe2eb11ff87d467cf8
+</code></pre></div>
+
+<p>幾乎全是 session 檔：每個訪客、每次登入都留下一個小檔案，卻沒有任何機制清掉。每個檔案只有幾十 bytes，空間看不出來，inode 卻一個一個被吃光。暫存檔、縮圖快取、排程每次產生的小報表，也常是同樣的情況。</p>
+<p>清理之前，先確認 session 的有效期限。示範情境的登入狀態最多保留 24 小時，所以超過 24 小時沒更新的檔案可以刪；如果你的系統有「記住我 30 天」，就不能用這個條件，否則會把使用者登出。</p>
+<div class="hl"><pre><span></span><code>$ find /srv/shop/sessions -type f -mmin +1440 | wc -l
+1949
+$ find /srv/shop/sessions -type f -mmin +1440 -delete
+$ df -i /srv/shop
+Filesystem     Inodes IUsed IFree IUse% Mounted on
+tmpfs            2000     51  1949    3% /srv/shop
+$ cp p1001.jpg /srv/shop/uploads/
+</code></pre></div>
+
+<p>先 <code>wc -l</code> 數一次、確認數量合理，再加上 <code>-delete</code>。<code>-mmin +1440</code> 是「修改時間超過 1,440 分鐘」，比 <code>-mtime +1</code> 直觀：<code>-mtime +1</code> 實際上是超過 2 天，很容易誤會。</p>
+<p>這只是止血。長期的做法是讓程式（或框架）本身的 session 清理機制正常運作，或改把 session 存在資料庫、Redis 這類有到期設定的地方；真的只能靠排程清理，就把上面這行放進每天的排程，並把有效期限寫在旁邊的註解裡。</p>
+<h2>預防：一支每小時檢查三件事的腳本</h2>
+<p>三個坑有一個共同點：<strong>都是在使用者回報「功能壞了」之後才被發現。</strong> 其實它們都有前兆，只是平常沒有人看。下面這支腳本把三件事一起檢查：空間使用率、inode 使用率，以及「已刪除但還被開著」的檔案有多大。</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/bin/bash</span>
+<span class="c1"># disk-check.sh：檢查磁碟空間、inode，以及「已刪除但仍被程式開著」的檔案</span>
+<span class="c1"># 用法：disk-check.sh /srv/shop [/ ...]</span>
+<span class="c1"># 任何一項超過門檻，結束代碼為 1，交給排程決定要不要通知</span>
+<span class="nb">set</span><span class="w"> </span>-u
+<span class="nv">WARN_PCT</span><span class="o">=</span><span class="si">${</span><span class="nv">WARN_PCT</span><span class="k">:-</span><span class="nv">80</span><span class="si">}</span><span class="w">          </span><span class="c1"># 空間或 inode 使用率超過幾 % 就警告</span>
+<span class="nv">DELETED_MB</span><span class="o">=</span><span class="si">${</span><span class="nv">DELETED_MB</span><span class="k">:-</span><span class="nv">100</span><span class="si">}</span><span class="w">     </span><span class="c1"># 已刪除仍開著的檔案合計超過幾 MB 就警告</span>
+<span class="nv">status</span><span class="o">=</span><span class="m">0</span>
+
+<span class="k">for</span><span class="w"> </span>mnt<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="s2">"</span><span class="nv">$@</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span><span class="nb">read</span><span class="w"> </span>-r<span class="w"> </span>space<span class="w"> </span>inode<span class="w"> </span>&lt;<span class="w"> </span>&lt;<span class="o">(</span>df<span class="w"> </span>--output<span class="o">=</span>pcent,ipcent<span class="w"> </span><span class="s2">"</span><span class="nv">$mnt</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>tail<span class="w"> </span>-1<span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>-d<span class="w"> </span><span class="s1">'%'</span><span class="o">)</span>
+<span class="w">  </span><span class="nv">dev</span><span class="o">=</span><span class="k">$(</span>stat<span class="w"> </span>-c<span class="w"> </span>%d<span class="w"> </span><span class="s2">"</span><span class="nv">$mnt</span><span class="s2">"</span><span class="k">)</span>
+
+<span class="w">  </span><span class="c1"># 已刪除、但還有程式開著的檔案：只算在這個掛載點上的，同一個檔案被開多次只算一次</span>
+<span class="w">  </span><span class="nb">declare</span><span class="w"> </span>-A<span class="w"> </span><span class="nv">files</span><span class="o">=()</span><span class="w"> </span><span class="nv">procs</span><span class="o">=()</span>
+<span class="w">  </span><span class="nv">deleted_kb</span><span class="o">=</span><span class="m">0</span>
+<span class="w">  </span><span class="k">while</span><span class="w"> </span><span class="nb">read</span><span class="w"> </span>-r<span class="w"> </span>fd<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">    </span><span class="nv">info</span><span class="o">=</span><span class="k">$(</span>stat<span class="w"> </span>-L<span class="w"> </span>-c<span class="w"> </span><span class="s1">'%d %i %s'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$fd</span><span class="s2">"</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="k">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="k">continue</span>
+<span class="w">    </span><span class="nb">read</span><span class="w"> </span>-r<span class="w"> </span>fdev<span class="w"> </span>ino<span class="w"> </span>size<span class="w"> </span><span class="o">&lt;&lt;&lt;</span><span class="w"> </span><span class="s2">"</span><span class="nv">$info</span><span class="s2">"</span>
+<span class="w">    </span><span class="o">[[</span><span class="w"> </span><span class="nv">$fdev</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s2">"</span><span class="nv">$dev</span><span class="s2">"</span><span class="w"> </span><span class="o">]]</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="k">continue</span>
+<span class="w">    </span><span class="nv">pid</span><span class="o">=</span><span class="si">${</span><span class="nv">fd</span><span class="p">#/proc/</span><span class="si">}</span><span class="p">;</span><span class="w"> </span><span class="nv">pid</span><span class="o">=</span><span class="si">${</span><span class="nv">pid</span><span class="p">%%/*</span><span class="si">}</span>
+<span class="w">    </span>procs<span class="o">[</span><span class="nv">$pid</span><span class="o">]=</span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span><span class="s2">"/proc/</span><span class="nv">$pid</span><span class="s2">/comm"</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="k">)</span><span class="s2">(</span><span class="nv">$pid</span><span class="s2">)"</span>
+<span class="w">    </span><span class="o">[[</span><span class="w"> </span>-n<span class="w"> </span><span class="si">${</span><span class="nv">files</span><span class="p">[</span><span class="nv">$ino</span><span class="p">]</span><span class="k">:-</span><span class="si">}</span><span class="w"> </span><span class="o">]]</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="k">continue</span>
+<span class="w">    </span>files<span class="o">[</span><span class="nv">$ino</span><span class="o">]=</span><span class="m">1</span>
+<span class="w">    </span><span class="nv">deleted_kb</span><span class="o">=</span><span class="k">$((</span><span class="w"> </span><span class="nv">deleted_kb</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="nv">size</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="m">1024</span><span class="w"> </span><span class="k">))</span>
+<span class="w">  </span><span class="k">done</span><span class="w"> </span>&lt;<span class="w"> </span>&lt;<span class="o">(</span>find<span class="w"> </span>/proc/<span class="o">[</span><span class="m">0</span>-9<span class="o">]</span>*/fd<span class="w"> </span>-lname<span class="w"> </span><span class="s1">'*(deleted)'</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="o">)</span>
+
+<span class="w">  </span><span class="nv">deleted_mb</span><span class="o">=</span><span class="k">$((</span><span class="w"> </span><span class="nv">deleted_kb</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="m">1024</span><span class="w"> </span><span class="k">))</span>
+<span class="w">  </span><span class="nv">msg</span><span class="o">=</span><span class="s2">"</span><span class="nv">$mnt</span><span class="s2"> 空間 </span><span class="si">${</span><span class="nv">space</span><span class="si">}</span><span class="s2">%，inode </span><span class="si">${</span><span class="nv">inode</span><span class="si">}</span><span class="s2">%，已刪除仍開著 </span><span class="si">${</span><span class="nv">deleted_mb</span><span class="si">}</span><span class="s2"> MB"</span>
+<span class="w">  </span><span class="o">((</span><span class="w"> </span><span class="si">${#</span><span class="nv">procs</span><span class="p">[@]</span><span class="si">}</span><span class="w"> </span><span class="o">))</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nv">msg</span><span class="o">+=</span><span class="s2">"（</span><span class="si">${</span><span class="nv">procs</span><span class="p">[*]</span><span class="si">}</span><span class="s2">）"</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="o">((</span><span class="w"> </span>space<span class="w"> </span>&gt;<span class="o">=</span><span class="w"> </span>WARN_PCT<span class="w"> </span><span class="o">||</span><span class="w"> </span>inode<span class="w"> </span>&gt;<span class="o">=</span><span class="w"> </span>WARN_PCT<span class="w"> </span><span class="o">||</span><span class="w"> </span>deleted_mb<span class="w"> </span>&gt;<span class="o">=</span><span class="w"> </span>DELETED_MB<span class="w"> </span><span class="o">))</span><span class="p">;</span><span class="w"> </span><span class="k">then</span>
+<span class="w">    </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"警告：</span><span class="nv">$msg</span><span class="s2">"</span>
+<span class="w">    </span><span class="nv">status</span><span class="o">=</span><span class="m">1</span>
+<span class="w">  </span><span class="k">else</span>
+<span class="w">    </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"正常：</span><span class="nv">$msg</span><span class="s2">"</span>
+<span class="w">  </span><span class="k">fi</span>
+<span class="w">  </span><span class="nb">unset</span><span class="w"> </span>files<span class="w"> </span>procs
+<span class="k">done</span>
+<span class="nb">exit</span><span class="w"> </span><span class="nv">$status</span>
+</code></pre></div>
+
+<p>幾個設計上的考量：</p>
+<ul>
+<li><strong>用裝置編號判斷檔案在哪個磁碟上</strong>，而不是比對路徑開頭。這樣檢查 <code>/</code> 時，不會把掛在 <code>/srv/shop</code> 的磁碟上的檔案也算進來。</li>
+<li><strong>同一個檔案只算一次。</strong> 一個 log 檔可能被主程式和它的子程式同時開著，用 inode 編號去重複，大小才不會重複計算。</li>
+<li><strong>結束代碼代表結果。</strong> 腳本本身不寄信，讓排程用結束代碼決定要不要通知，之後換通知方式不用改腳本。</li>
+<li><strong>要用 root 執行</strong>，才看得到所有程式開著的檔案。</li>
+</ul>
+<p>在坑一的狀態下（<code>rm</code> 之後、程式還開著）執行。示範的磁碟很小，所以把門檻調成 5 MB：</p>
+<div class="hl"><pre><span></span><code>$ DELETED_MB=5 disk-check.sh /srv/shop; echo "結束代碼 $?"
+警告：/srv/shop 空間 100%，inode 1%，已刪除仍開著 17 MB（shop-web(1871)）
+結束代碼 1
+$ kill -HUP $(pgrep -x shop-web)
+（過了 6 秒）
+$ DELETED_MB=5 disk-check.sh /srv/shop; echo "結束代碼 $?"
+正常：/srv/shop 空間 18%，inode 1%，已刪除仍開著 0 MB
+結束代碼 0
+</code></pre></div>
+
+<p>在坑三的狀態下（inode 用完），空間只有 57%，一樣會警告：</p>
+<div class="hl"><pre><span></span><code>$ disk-check.sh /srv/shop; echo "結束代碼 $?"
+警告：/srv/shop 空間 57%，inode 100%，已刪除仍開著 0 MB
+結束代碼 1
+</code></pre></div>
+
+<p>（清掉過期 session 之後再執行一次是「正常：/srv/shop 空間 21%，inode 3%，已刪除仍開著 0 MB」，結束代碼 0。小檔案每個至少也占一個區塊，所以清掉之後空間也跟著降。）</p>
+<p>放進排程，每小時跑一次，不通過就寄信。下面這段排程設定<strong>沒有在沙盒實際執行</strong>，<code>mail</code> 指令與收件地址請換成你主機上能用的通知方式：</p>
+<div class="hl"><pre><span></span><code># /etc/cron.d/disk-check（未實際執行，僅示意）
+0 * * * * root /usr/local/bin/disk-check.sh /srv/shop / &gt; /tmp/disk-check.txt 2&gt;&amp;1 || mail -s "磁碟檢查未通過" admin@example.com &lt; /tmp/disk-check.txt
+</code></pre></div>
+
+<p>門檻建議從 80% 開始。等到 95% 才通知，往往來不及在下班前處理；log 一天長多少、上傳一天多多少，觀察一兩週之後再調整。</p>
+<h2>整個排查流程</h2>
+<figure><img src="fig-3.svg" alt="出現 No space left on device 時的排查順序" loading="lazy"><figcaption>出現 No space left on device 時的排查順序</figcaption></figure>
+<h2>結論</h2>
+<p>磁碟滿了不難修，難的是「以為修好了」：</p>
+<ul>
+<li><strong><code>df</code> 和 <code>du</code> 對不起來，就去找已刪除但還開著的檔案。</strong> <code>lsof -a +L1 /掛載點</code>，或在 <code>/proc/*/fd</code> 裡找 <code>(deleted)</code>。</li>
+<li><strong>正在寫的 log 用截斷，不要用 <code>rm</code>。</strong> 已經刪了，就截斷止血，再讓程式重新開檔。</li>
+<li><strong>logrotate 要讓程式知道換檔了。</strong> 支援重新開檔就用 <code>postrotate</code> 通知加上 <code>delaycompress</code>；不支援才用 <code>copytruncate</code>，並確認程式是附加模式開檔。</li>
+<li><strong><code>df -h</code> 不滿，也要看 <code>df -i</code>。</strong> 錯誤是「建不出檔案」時，先懷疑 inode。</li>
+<li><strong>把三件事放進每小時的檢查。</strong> 空間、inode、已刪除仍開著的檔案，一支小腳本就能在使用者發現之前先通知你。</li>
+</ul>
+<p>如果你的主機也出現過「清完又滿」、「明明還有空間卻說滿了」，問達工作室可以先把空間被誰占走、為什麼一直長找出來，再把輪替與檢查補上。</p>
+<blockquote>
+<p>本文的指令、<code>shop-web</code> 模擬程式與 <code>disk-check.sh</code> 都在 Ubuntu 24.04（bash 5.2.21、GNU coreutils 9.4、logrotate 3.21.0、lsof 4.95.0）實際執行過，文中的輸出與實際輸出相同；示範磁碟是 20 MB、inode 上限 2,000 的 tmpfs，log 內容與 session 檔是用小程式產生的測試資料。<code>/etc/cron.d/disk-check</code> 的排程設定與 <code>mail</code> 通知沒有實際執行。<code>copytruncate</code> 在複製與截斷之間可能遺失資料，是依 logrotate 說明文件，本文沒有實測；ext4 的 inode 數量在格式化時決定，也是依官方說明，示範用的是 tmpfs。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
