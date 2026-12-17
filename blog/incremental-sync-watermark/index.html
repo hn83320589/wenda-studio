@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>營運庫 2,001 張訂單、報表庫只有 2,000 張，同步紀錄卻每次都成功：用 updated_at 做增量同步的三個坑｜問達工作室</title>
+<meta name="description" content="每 5 分鐘把「上次之後改過的訂單」同步到報表庫，程式從沒報錯，報表卻偶爾少一兩張、每次少的還不一樣。這篇用一個示範情境把三個坑實際重現：水位存成程式自己的時間、同一秒的資料被「&gt;」排除、交易晚提交讓舊時間的資料晚出現；再拿同步紀錄判斷每一筆是怎麼被跳過的，最後改成往回重讀一段並每天對帳。文中 PHP 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:title" content="營運庫 2,001 張訂單、報表庫只有 2,000 張，同步紀錄卻每次都成功：用 updated_at 做增量同步的三個坑｜問達工作室">
+<meta property="og:description" content="每 5 分鐘把「上次之後改過的訂單」同步到報表庫，程式從沒報錯，報表卻偶爾少一兩張、每次少的還不一樣。這篇用一個示範情境把三個坑實際重現：水位存成程式自己的時間、同一秒的資料被「&gt;」排除、交易晚提交讓舊時間的資料晚出現；再拿同步紀錄判斷每一筆是怎麼被跳過的，最後改成往回重讀一段並每天對帳。文中 PHP 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/incremental-sync-watermark/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>營運庫 2,001 張訂單、報表庫只有 2,000 張，同步紀錄卻每次都成功：用 updated_at 做增量同步的三個坑</h1>
+<div class="meta"><span>2026-12-17</span><span>自動化</span></div>
+<p>老闆早上看報表，昨天的已付款訂單是 1,100 張；會計從後台匯出來對帳，是 1,102 張。差兩張，金額差 1,780 元。</p>
+<p>報表不是直接查營運資料庫，而是另一個報表庫。中間有一支同步程式，每 5 分鐘把「上次同步之後改過的訂單」搬過去。這支程式跑了很久，排程紀錄每一次都是成功，從來沒有報錯。</p>
+<p>更麻煩的是，差異不固定：有幾天完全對得上，有幾天少一兩張，少掉的訂單也看不出共同點。這篇示範怎麼把它在測試環境重現、從同步紀錄找出每一筆是怎麼被跳過的，再改成不會漏的寫法。</p>
+<p>以下的系統名稱、單號與時間都是虛構的示範情境。文中的 PHP 與 SQL 都在 Ubuntu 24.04、PHP 8.3.6、MariaDB 10.11.14 實際執行過，輸出與文中相同。</p>
+<h2>示範環境</h2>
+<p>營運庫的訂單表有一個 <code>updated_at</code>，新增和修改時由資料庫自動填上當下時間；報表庫有一份訂單副本、一張記錄同步進度的 <code>sync_state</code>，以及每次同步留下的 <code>sync_log</code>：</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">shop</span><span class="p">.</span><span class="n">orders</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">order_no</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">status</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">          </span><span class="c1">-- pending 待付款、paid 已付款、shipped 已出貨、cancelled 已取消</span>
+<span class="w">  </span><span class="n">amount</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">updated_at</span><span class="w"> </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="k">CURRENT_TIMESTAMP</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">UPDATE</span><span class="w"> </span><span class="k">CURRENT_TIMESTAMP</span><span class="p">,</span>
+<span class="w">  </span><span class="k">KEY</span><span class="w"> </span><span class="n">ix_updated</span><span class="w"> </span><span class="p">(</span><span class="n">updated_at</span><span class="p">,</span><span class="w"> </span><span class="n">id</span><span class="p">)</span>
+<span class="p">);</span>
+
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">report</span><span class="p">.</span><span class="n">sync_log</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">run_no</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">read_at</span><span class="w"> </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">     </span><span class="c1">-- 開始讀取的時間</span>
+<span class="w">  </span><span class="n">from_time</span><span class="w"> </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">   </span><span class="c1">-- 這次從哪裡開始讀</span>
+<span class="w">  </span><span class="n">to_time</span><span class="w"> </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">     </span><span class="c1">-- 這次存下的水位</span>
+<span class="w">  </span><span class="n">to_id</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">rows_read</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>「水位」指的是同步程式記住的「上次讀到哪裡」，下一次從它後面接著讀。原本的同步程式（節錄）：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 寫法一：抓「上次執行之後」改過的全部訂單，水位存程式跑完的時間</span>
+<span class="x">$stmt = $pdo-&gt;prepare("SELECT id, order_no, status, amount, updated_at FROM shop.orders</span>
+<span class="x">                       WHERE updated_at &gt; :t ORDER BY updated_at");</span>
+<span class="x">$stmt-&gt;execute([':t' =&gt; $t]);</span>
+<span class="x">$rows = $stmt-&gt;fetchAll();</span>
+<span class="x">foreach ($rows as $r) { $upsert-&gt;execute($r); $n++; }</span>
+<span class="x">sleep(2);                                    // 模擬寫入報表庫、重算彙總花的時間</span>
+<span class="x">$t = date('Y-m-d H:i:s');</span>
+</code></pre></div>
+
+<p><code>$upsert</code> 是 <code>INSERT ... ON DUPLICATE KEY UPDATE</code>：報表庫沒有這張就新增，有就覆蓋。示範用 2,000 張訂單，再用一支 bash 腳本照同一條時間線製造異動，中間穿插同步。正式環境是每 5 分鐘一次，這裡縮短成幾秒：</p>
+<div class="hl"><pre><span></span><code><span class="nb">echo</span><span class="w"> </span><span class="s2">"[2] 後台批次出貨：一個 UPDATE 改 700 張"</span>
+q<span class="w"> </span><span class="s2">"UPDATE orders SET status = 'shipped' WHERE id &lt;= 700"</span>
+sleep<span class="w"> </span><span class="m">2</span>
+php<span class="w"> </span>sync.php<span class="w"> </span><span class="nv">$MODE</span>
+sleep<span class="w"> </span><span class="m">2</span>
+
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"[3] 同步寫入報表庫的途中，有一張新訂單成立"</span>
+php<span class="w"> </span>sync.php<span class="w"> </span><span class="nv">$MODE</span><span class="w"> </span><span class="p">&amp;</span>
+sleep<span class="w"> </span><span class="m">1</span>
+q<span class="w"> </span><span class="s2">"INSERT INTO orders (order_no, status, amount) VALUES ('S002001', 'paid', 1280)"</span>
+<span class="nb">wait</span><span class="w"> </span><span class="nv">$!</span>
+sleep<span class="w"> </span><span class="m">2</span>
+
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"[4] 付款交易：先改狀態，等金流回應 6 秒才提交；這段時間另一張訂單被取消"</span>
+q<span class="w"> </span><span class="s2">"START TRANSACTION; UPDATE orders SET status = 'paid' WHERE id = 1900; DO SLEEP(6); COMMIT;"</span><span class="w"> </span><span class="p">&amp;</span>
+<span class="nv">TX</span><span class="o">=</span><span class="nv">$!</span>
+sleep<span class="w"> </span><span class="m">2</span>
+q<span class="w"> </span><span class="s2">"UPDATE orders SET status = 'cancelled' WHERE id = 1950"</span>
+sleep<span class="w"> </span><span class="m">1</span>
+php<span class="w"> </span>sync.php<span class="w"> </span><span class="nv">$MODE</span>
+<span class="nb">wait</span><span class="w"> </span><span class="nv">$TX</span>
+</code></pre></div>
+
+<p>（節錄，前後還有第一次全部載入，以及最後再跑兩次同步。<code>q</code> 是執行一段 SQL 的小函式。）</p>
+<h2>第一步：先確認少了什麼，別只看「同步成功」</h2>
+<p>同步程式的「成功」只代表它讀到的那些都寫進去了，不代表它該讀的都讀到了。所以第一步是拿兩邊直接比：筆數、各狀態筆數、營收合計，再逐筆找出不一致的訂單。逐筆比對的 SQL 是這段：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">order_no</span><span class="p">,</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="k">c</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">copy_status</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">shop</span><span class="p">.</span><span class="n">orders</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="k">LEFT</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">report</span><span class="p">.</span><span class="n">orders_copy</span><span class="w"> </span><span class="k">c</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="k">c</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="k">c</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">OR</span><span class="w"> </span><span class="k">c</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="k">OR</span><span class="w"> </span><span class="k">c</span><span class="p">.</span><span class="n">amount</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">amount</span><span class="w"> </span><span class="k">OR</span><span class="w"> </span><span class="k">c</span><span class="p">.</span><span class="n">updated_at</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">updated_at</span>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span><span class="p">;</span>
+</code></pre></div>
+
+<figure><img src="fig-1.png" alt="實際執行結果：寫法一跑完整條時間線，報表庫少一張訂單、另一張狀態停在待付款" loading="lazy"><figcaption>實際執行結果：寫法一跑完整條時間線，報表庫少一張訂單、另一張狀態停在待付款</figcaption></figure>
+<p>兩張的情況不一樣：S002001 是整張沒有過去，S001900 是有過去、但停在舊狀態。後者光比訂單數永遠看不出來，這也是為什麼要逐筆比。</p>
+<h2>第二步：拿同步紀錄，判斷每一筆是怎麼被跳過的</h2>
+<p>只知道少了哪幾張還不夠，要知道「為什麼這一張沒被讀到」。判斷的依據是兩個時間：這張訂單的 <code>updated_at</code>，以及每次同步「幾點開始讀」、「水位存成幾點」。所以 <code>sync_log</code> 很重要；沒有這張表的系統，第一件事就是補上它。</p>
+<p>下面這支小程式，對每一張不一致的訂單，找出第一個「水位已經越過它」的同步，再分三種情況：</p>
+<div class="hl"><pre><span></span><code><span class="cp">&lt;?php</span>
+<span class="c1">// 用法：php diagnose.php</span>
+<span class="c1">// 拿不一致訂單的 updated_at，對照每次同步的紀錄，判斷它是怎麼被跳過的</span>
+<span class="nv">$pdo</span> <span class="o">=</span> <span class="k">new</span> <span class="nx">PDO</span><span class="p">(</span><span class="s1">'mysql:host=localhost;charset=utf8mb4'</span><span class="p">,</span> <span class="s1">'root'</span><span class="p">,</span> <span class="s1">''</span><span class="p">,</span> <span class="p">[</span>
+    <span class="nx">PDO</span><span class="o">::</span><span class="na">ATTR_ERRMODE</span> <span class="o">=&gt;</span> <span class="nx">PDO</span><span class="o">::</span><span class="na">ERRMODE_EXCEPTION</span><span class="p">,</span>
+    <span class="nx">PDO</span><span class="o">::</span><span class="na">ATTR_DEFAULT_FETCH_MODE</span> <span class="o">=&gt;</span> <span class="nx">PDO</span><span class="o">::</span><span class="na">FETCH_ASSOC</span><span class="p">,</span>
+<span class="p">]);</span>
+<span class="nv">$runs</span> <span class="o">=</span> <span class="nv">$pdo</span><span class="o">-&gt;</span><span class="na">query</span><span class="p">(</span><span class="s2">"SELECT * FROM report.sync_log ORDER BY run_no"</span><span class="p">)</span><span class="o">-&gt;</span><span class="na">fetchAll</span><span class="p">();</span>
+<span class="nv">$diff</span> <span class="o">=</span> <span class="nv">$pdo</span><span class="o">-&gt;</span><span class="na">query</span><span class="p">(</span><span class="s2">"SELECT o.order_no, o.updated_at</span>
+<span class="s2">    FROM shop.orders o LEFT JOIN report.orders_copy c ON c.id = o.id</span>
+<span class="s2">    WHERE c.id IS NULL OR c.status &lt;&gt; o.status OR c.amount &lt;&gt; o.amount OR c.updated_at &lt;&gt; o.updated_at</span>
+<span class="s2">    ORDER BY o.updated_at, o.id"</span><span class="p">)</span><span class="o">-&gt;</span><span class="na">fetchAll</span><span class="p">();</span>
+
+<span class="nv">$groups</span> <span class="o">=</span> <span class="p">[];</span>
+<span class="k">foreach</span> <span class="p">(</span><span class="nv">$diff</span> <span class="k">as</span> <span class="nv">$d</span><span class="p">)</span> <span class="p">{</span>
+    <span class="nv">$u</span> <span class="o">=</span> <span class="nv">$d</span><span class="p">[</span><span class="s1">'updated_at'</span><span class="p">];</span>
+    <span class="nv">$why</span> <span class="o">=</span> <span class="k">null</span><span class="p">;</span>
+    <span class="nv">$hms</span> <span class="o">=</span> <span class="nx">fn</span><span class="p">(</span><span class="nv">$dt</span><span class="p">)</span> <span class="o">=&gt;</span> <span class="nb">substr</span><span class="p">(</span><span class="nv">$dt</span><span class="p">,</span> <span class="mi">11</span><span class="p">);</span>
+    <span class="c1">// 找第一個「存下的水位已經越過這筆」的同步</span>
+    <span class="k">foreach</span> <span class="p">(</span><span class="nv">$runs</span> <span class="k">as</span> <span class="nv">$r</span><span class="p">)</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span><span class="nv">$r</span><span class="p">[</span><span class="s1">'to_time'</span><span class="p">]</span> <span class="o">&lt;</span> <span class="nv">$u</span><span class="p">)</span> <span class="k">continue</span><span class="p">;</span>
+        <span class="k">if</span> <span class="p">(</span><span class="nv">$r</span><span class="p">[</span><span class="s1">'to_time'</span><span class="p">]</span> <span class="o">===</span> <span class="nv">$u</span><span class="p">)</span> <span class="p">{</span>
+            <span class="nv">$why</span> <span class="o">=</span> <span class="s2">"和第 </span><span class="si">{</span><span class="nv">$r</span><span class="p">[</span><span class="s1">'run_no'</span><span class="p">]</span><span class="si">}</span><span class="s2"> 次存下的水位同一秒，下一次用 &gt; 比較就被排除"</span><span class="p">;</span>
+        <span class="p">}</span> <span class="k">elseif</span> <span class="p">(</span><span class="nv">$u</span> <span class="o">&gt;=</span> <span class="nv">$r</span><span class="p">[</span><span class="s1">'read_at'</span><span class="p">])</span> <span class="p">{</span>
+            <span class="nv">$why</span> <span class="o">=</span> <span class="s2">"第 </span><span class="si">{</span><span class="nv">$r</span><span class="p">[</span><span class="s1">'run_no'</span><span class="p">]</span><span class="si">}</span><span class="s2"> 次 </span><span class="si">{</span><span class="nv">$hms</span><span class="p">(</span><span class="nv">$r</span><span class="p">[</span><span class="s1">'read_at'</span><span class="p">])</span><span class="si">}</span><span class="s2"> 開始讀取之後才更新，水位卻存成 </span><span class="si">{</span><span class="nv">$hms</span><span class="p">(</span><span class="nv">$r</span><span class="p">[</span><span class="s1">'to_time'</span><span class="p">])</span><span class="si">}</span><span class="s2">"</span><span class="p">;</span>
+        <span class="p">}</span> <span class="k">else</span> <span class="p">{</span>
+            <span class="nv">$why</span> <span class="o">=</span> <span class="s2">"第 </span><span class="si">{</span><span class="nv">$r</span><span class="p">[</span><span class="s1">'run_no'</span><span class="p">]</span><span class="si">}</span><span class="s2"> 次 </span><span class="si">{</span><span class="nv">$hms</span><span class="p">(</span><span class="nv">$r</span><span class="p">[</span><span class="s1">'read_at'</span><span class="p">])</span><span class="si">}</span><span class="s2"> 讀取時應該已經存在，卻沒有讀到"</span><span class="p">;</span>
+        <span class="p">}</span>
+        <span class="k">break</span><span class="p">;</span>
+    <span class="p">}</span>
+    <span class="nv">$why</span> <span class="o">??=</span> <span class="s1">'還沒有任何一次同步的水位越過它'</span><span class="p">;</span>
+    <span class="nv">$groups</span><span class="p">[</span><span class="nv">$why</span><span class="p">][]</span> <span class="o">=</span> <span class="nv">$d</span><span class="p">;</span>
+<span class="p">}</span>
+<span class="k">foreach</span> <span class="p">(</span><span class="nv">$groups</span> <span class="k">as</span> <span class="nv">$why</span> <span class="o">=&gt;</span> <span class="nv">$rows</span><span class="p">)</span> <span class="p">{</span>
+    <span class="nv">$first</span> <span class="o">=</span> <span class="nv">$rows</span><span class="p">[</span><span class="mi">0</span><span class="p">];</span>
+    <span class="nv">$label</span> <span class="o">=</span> <span class="nb">count</span><span class="p">(</span><span class="nv">$rows</span><span class="p">)</span> <span class="o">===</span> <span class="mi">1</span> <span class="o">?</span> <span class="nv">$first</span><span class="p">[</span><span class="s1">'order_no'</span><span class="p">]</span> <span class="o">:</span> <span class="nb">count</span><span class="p">(</span><span class="nv">$rows</span><span class="p">)</span> <span class="o">.</span> <span class="s2">" 張（例如 </span><span class="si">{</span><span class="nv">$first</span><span class="p">[</span><span class="s1">'order_no'</span><span class="p">]</span><span class="si">}</span><span class="s2">）"</span><span class="p">;</span>
+    <span class="k">echo</span> <span class="s2">"</span><span class="si">{</span><span class="nv">$label</span><span class="si">}</span><span class="s2">  更新於 "</span><span class="p">,</span> <span class="nb">substr</span><span class="p">(</span><span class="nv">$first</span><span class="p">[</span><span class="s1">'updated_at'</span><span class="p">],</span> <span class="mi">11</span><span class="p">),</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">  → </span><span class="si">{</span><span class="nv">$why</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<figure><img src="fig-2.png" alt="實際執行結果：兩張訂單被跳過的原因不同" loading="lazy"><figcaption>實際執行結果：兩張訂單被跳過的原因不同</figcaption></figure>
+<h2>坑一：水位存成「程式跑完的時間」</h2>
+<p>S002001 是 09:04:49 成立的。第 3 次同步 09:04:48 就讀完了，接著花兩秒寫進報表庫，最後把水位存成跑完的 09:04:50。下一次從 09:04:50 之後讀，09:04:49 這張就永遠不會被讀到。</p>
+<p>「上次執行時間」聽起來很直覺，但同步程式讀取和存水位之間一定有空檔：寫入報表庫、重算彙總、網路慢一點，都會拉長這段時間。這段時間內成立或修改的資料，全部掉進縫裡。如果水位用的是程式主機的時間，而不是資料庫的時間，兩台主機的時鐘差幾秒，也會造成一樣的結果（這一點是依寫法推論，示範環境兩者在同一台機器）。</p>
+<p>修法：水位不要記「我什麼時候跑的」，改記「我讀到的資料最新到哪裡」，也就是讀到的最大 <code>updated_at</code>。</p>
+<h2>坑二：同一秒有很多筆，用「&gt;」接著讀會漏</h2>
+<p>改成存最大 <code>updated_at</code> 之後，順手把讀取改成每批 500 筆，避免資料多時一次全部載入記憶體：</p>
+<div class="hl"><pre><span></span><code><span class="x">// 寫法二：分批讀，水位存讀到的最大 updated_at，用 &gt; 接著讀</span>
+<span class="x">$stmt = $pdo-&gt;prepare("SELECT id, order_no, status, amount, updated_at FROM shop.orders</span>
+<span class="x">                       WHERE updated_at &gt; :t ORDER BY updated_at LIMIT $batch");</span>
+<span class="x">$stmt-&gt;execute([':t' =&gt; $t]);</span>
+</code></pre></div>
+
+<p>同一條時間線再跑一次，S002001 這次沒漏了，但報表上的已出貨從 700 張變成 500 張：</p>
+<div class="hl"><pre><span></span><code>200 張（例如 S000501）  更新於 09:05:10
+  → 和第 2 次存下的水位同一秒，下一次用 &gt; 比較就被排除
+S001900  更新於 09:05:20
+  → 第 4 次 09:05:23 讀取時應該已經存在，卻沒有讀到
+</code></pre></div>
+
+<p>後台批次出貨是一個 <code>UPDATE</code> 改 700 張，700 張的 <code>updated_at</code> 都是同一秒。第一批讀了 500 張，水位停在 09:05:10；下一批條件是「大於 09:05:10」，剩下 200 張剛好等於，被排除了。</p>
+<p><code>DATETIME</code> 只到秒，批次作業、匯入、一次改很多筆的操作都會讓很多筆落在同一秒。換成更細的時間精度可以降低機率，但不能保證不重複。</p>
+<p>修法和<a href="https://hn83320589.github.io/wenda-studio/blog/offset-pagination-export/">分頁匯出那篇</a>一樣：水位改成 <code>(updated_at, id)</code> 一組，同一秒的用 <code>id</code> 接著讀。</p>
+<div class="hl"><pre><span></span><code><span class="x">// 寫法三、四：水位是 (updated_at, id) 一組，同一秒的用 id 接著讀</span>
+<span class="x">$stmt = $pdo-&gt;prepare("SELECT id, order_no, status, amount, updated_at FROM shop.orders</span>
+<span class="x">                       WHERE updated_at &gt; :t OR (updated_at = :t2 AND id &gt; :id)</span>
+<span class="x">                       ORDER BY updated_at, id LIMIT $batch");</span>
+<span class="x">$stmt-&gt;execute([':t' =&gt; $t, ':t2' =&gt; $t, ':id' =&gt; $id]);</span>
+</code></pre></div>
+
+<h2>坑三：交易晚提交，舊時間的資料晚出現</h2>
+<p>改成寫法三，700 張都過去了，S002001 也在，只剩 S001900 還是漏。它三次都被歸在同一類：「讀取時應該已經存在，卻沒有讀到」。</p>
+<p>S001900 是付款流程改的。這段流程在交易裡先把狀態改成已付款，再等金流回應，6 秒後才提交。關鍵在於：</p>
+<ul>
+<li><code>updated_at</code> 填的是 <code>UPDATE</code> 執行那一刻的時間，不是提交的時間。S001900 的 <code>updated_at</code> 是 09:05:49，但它 6 秒後才提交。</li>
+<li>同步程式 09:05:52 讀取時，這筆還沒提交，讀到的是舊版本（待付款、舊的 <code>updated_at</code>），不在讀取範圍裡。MariaDB 預設的隔離等級下，一般的 <code>SELECT</code> 不會等別人的交易，所以同步程式也不會卡住或報錯。</li>
+<li>這段時間另一張訂單 S001950 被取消並立刻提交，<code>updated_at</code> 比 09:05:49 晚。同步程式讀到它，水位就往前推過了 09:05:49。</li>
+<li>等 S001900 提交，它帶著一個「比水位還早」的時間出現，之後每一次同步都從水位之後讀，再也碰不到它。</li>
+</ul>
+<figure><img src="fig-3.svg" alt="付款交易先寫下時間、晚了 6 秒才提交；提交時水位已經越過那個時間" loading="lazy"><figcaption>付款交易先寫下時間、晚了 6 秒才提交；提交時水位已經越過那個時間</figcaption></figure>
+<p>這就是「每次少的不一樣」的來源：要剛好有交易跨過同步的那一刻，才會漏。交易越長、同步越頻繁，越容易遇到。</p>
+<h2>修正：每次往回多讀一段，再每天對帳</h2>
+<p>晚提交沒辦法靠調整水位的寫法解決，因為讀取當下資料就是看不到。做法是接受「會有晚到的資料」，每次同步從水位<strong>往回</strong>多讀一段：</p>
+<div class="hl"><pre><span></span><code><span class="x">if ($mode === 'overlap') {                       // 寫法四：每次往回多讀一段，再用 id 接著翻頁</span>
+<span class="x">    $t = date('Y-m-d H:i:s', strtotime($t) - $overlap);</span>
+<span class="x">    $id = 0;</span>
+<span class="x">}</span>
+</code></pre></div>
+
+<p>示範裡 <code>$overlap</code> 是 600 秒（10 分鐘）。重讀到的資料大多已經同步過，因為報表庫用的是 upsert，重寫一次結果不變；晚提交的那筆會在下一次同步被撈到。水位一樣存讀到的最大 <code>(updated_at, id)</code>，不存程式時間。</p>
+<p>四種寫法跑同一條時間線，用同一支檢查程式驗收：</p>
+<figure><img src="fig-4.png" alt="實際執行結果：四種寫法跑同一條時間線；營運庫是 2,001 張、已付款 1,102、已出貨 700，表內是報表庫的數字" loading="lazy"><figcaption>實際執行結果：四種寫法跑同一條時間線；營運庫是 2,001 張、已付款 1,102、已出貨 700，表內是報表庫的數字</figcaption></figure>
+<p>往回重讀不是免費的，有三件事要想清楚：</p>
+<ul>
+<li><strong>窗口要比最長的交易還長。</strong> 示範的交易只有 6 秒，10 分鐘綽綽有餘；如果系統裡有跑半小時的批次交易，窗口就要跟著拉長。MariaDB 可以從 <code>information_schema.innodb_trx</code> 看目前開著的交易從什麼時候開始：</li>
+</ul>
+<p><code>sql
+  SELECT trx_id, trx_started, trx_rows_modified FROM information_schema.innodb_trx ORDER BY trx_started;</code></p>
+<p>在本文環境實際執行時，<code>trx_started</code> 顯示的是主機的系統時區（UTC），不是連線設定的 +08:00，拿來和 <code>NOW()</code> 相減會差 8 小時，看的時候要留意。
+- <strong>每次會多讀一些資料。</strong> 示範裡寫法四每次同步都多讀了約 700 筆。窗口內資料量大時，要確認 <code>(updated_at, id)</code> 有索引、報表庫的 upsert 撐得住。
+- <strong>長交易本身也該處理。</strong> 在資料庫交易裡等外部金流回應，除了害同步漏資料，也會長時間鎖住那張訂單。把外部呼叫移到交易外，可以參考<a href="https://hn83320589.github.io/wenda-studio/blog/outbox-order-email/">訂單通知信用 outbox 表那篇</a>的思路。</p>
+<p>窗口再長，也只能擋住「晚幾分鐘」的資料。所以最後一道防線是<strong>每天對帳</strong>：每天夜裡用上面的檢查程式，比對前一天的筆數、各狀態筆數、營收合計，對不上就把那一天整段重新同步一次並通知負責人。這一段本文只有檢查程式實際執行過，依日期重同步與通知沒有實作。</p>
+<figure><img src="fig-5.svg" alt="修正後的同步：每次往回重讀一段、水位存讀到的最大值；每天再對帳一次兜底" loading="lazy"><figcaption>修正後的同步：每次往回重讀一段、水位存讀到的最大值；每天再對帳一次兜底</figcaption></figure>
+<h2>其他資料庫與做法</h2>
+<ul>
+<li><strong>SQL Server 的 rowversion 也一樣。</strong> <code>rowversion</code> 是寫入時就給值，交易沒提交前，比它大的值可能已經被別人提交了。微軟官方文件寫明：<code>MIN_ACTIVE_ROWVERSION()</code> 回傳目前資料庫中「還沒提交的交易所用的最小 rowversion」，同步程式如果改用 <code>@@DBTS</code>，可能漏掉同步當下還沒提交的異動。做法是這次只讀到 <code>MIN_ACTIVE_ROWVERSION()</code> 之前為止。這部分沒有在本文環境執行。</li>
+<li><strong><code>updated_at</code> 看不到刪除。</strong> 營運庫直接 <code>DELETE</code> 的資料，增量同步永遠讀不到，報表庫會一直留著。要嘛改成軟刪除（標記狀態），要嘛另外記一張刪除紀錄表；每天對帳的筆數比對也會抓到這種差異（依寫法推論，本文沒有模擬刪除）。</li>
+<li><strong>資料量很大或要求一筆都不能漏時</strong>，可以考慮讀資料庫的異動紀錄（例如 MySQL／MariaDB 的 binlog、SQL Server 的 Change Tracking 或 CDC），不靠時間欄位。這類做法的設定與維護成本較高，本文沒有示範。</li>
+</ul>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>「同步成功」只代表讀到的都寫進去了。</strong> 要知道有沒有漏，只能拿兩邊直接比：筆數、各狀態筆數、金額，再逐筆比。</li>
+<li><strong>水位記「讀到哪裡」，不記「幾點跑的」。</strong> 讀取和存水位之間的空檔，就是漏資料的縫。</li>
+<li><strong>時間欄位會重複。</strong> 水位要用 <code>(updated_at, id)</code> 一組，跟分頁匯出是同一件事。</li>
+<li><strong><code>updated_at</code> 是寫入的時間，不是提交的時間。</strong> 有交易跨過同步的那一刻，就可能出現「比水位還早」的資料，所以要往回重讀一段，並讓寫入可以重複執行。</li>
+<li><strong>留下每次同步的紀錄。</strong> 有 <code>sync_log</code>，漏掉的每一筆都能說出是怎麼漏的；沒有它，只能猜。</li>
+</ul>
+<p>如果你的報表或同步資料也有「偶爾少幾筆、每次少的不一樣」的情況，問達工作室可以先拿兩邊的資料比出差在哪、判斷是哪一種漏法，再把同步改成可以重跑、每天自己對帳的寫法。</p>
+<blockquote>
+<p>本文的資料表與示範資料、四種同步寫法、時間線腳本、<code>check.php</code> 與 <code>diagnose.php</code>，都在 Ubuntu 24.04 沙盒（PHP 8.3.6、MariaDB 10.11.14，PHP 與 MariaDB 時區都設為 +08:00）上實際執行過，文中的輸出與實際輸出相同；兩張終端機結果圖與對照表是把實際輸出重排成圖片，數字未更動。同步程式與時間線腳本是節錄；「寫入報表庫的時間」是用 <code>sleep(2)</code> 模擬，「等金流回應」是用 <code>SLEEP(6)</code> 模擬。各次同步的時間是當次執行的實際時間，重跑時時間會不同、筆數相同。<code>innodb_trx</code> 查詢實際執行過；程式主機與資料庫時鐘不同步、刪除資料的影響是依寫法推論。SQL Server 的 <code>MIN_ACTIVE_ROWVERSION()</code> 依微軟官方文件，沒有實際執行；依日期重同步與通知沒有實作。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
