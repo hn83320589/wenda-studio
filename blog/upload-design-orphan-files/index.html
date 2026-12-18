@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上傳資料夾 12.3 GB，商品真正用到的只有 4 GB，還有 9 個商品共用一張「新圖.jpg」：上傳功能怎麼設計才不會越長越大｜問達工作室</title>
+<meta name="description" content="後台上傳商品圖，檔案用原檔名存進網站目錄、選圖就先上傳、換圖和刪商品都不處理舊檔，三年下來資料夾 12.3 GB，有 2,557 個檔案沒有任何商品在用，37 組商品因為同名覆蓋而共用同一張圖。這篇用一個示範情境，先盤點檔案和資料表對不對得上，再把上傳改成前後端都限制大小與類型、檔名由系統產生、存在網站目錄外、用狀態欄記錄每個檔案的去向，並示範每晚把沒人用的檔案移到隔離區、30 天後才刪。文中 C# 與 SQL 都在 .NET 8 與 MariaDB 實際執行過。">
+<meta property="og:title" content="上傳資料夾 12.3 GB，商品真正用到的只有 4 GB，還有 9 個商品共用一張「新圖.jpg」：上傳功能怎麼設計才不會越長越大｜問達工作室">
+<meta property="og:description" content="後台上傳商品圖，檔案用原檔名存進網站目錄、選圖就先上傳、換圖和刪商品都不處理舊檔，三年下來資料夾 12.3 GB，有 2,557 個檔案沒有任何商品在用，37 組商品因為同名覆蓋而共用同一張圖。這篇用一個示範情境，先盤點檔案和資料表對不對得上，再把上傳改成前後端都限制大小與類型、檔名由系統產生、存在網站目錄外、用狀態欄記錄每個檔案的去向，並示範每晚把沒人用的檔案移到隔離區、30 天後才刪。文中 C# 與 SQL 都在 .NET 8 與 MariaDB 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/upload-design-orphan-files/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>上傳資料夾 12.3 GB，商品真正用到的只有 4 GB，還有 9 個商品共用一張「新圖.jpg」：上傳功能怎麼設計才不會越長越大</h1>
+<div class="meta"><span>2026-12-18</span><span>開發實作</span></div>
+<p>主機的空間檢查在半夜發出告警：使用率超過 85%。<code>du</code> 一看，這次佔最多的是網站底下的 <code>wwwroot/uploads</code>，裡面全是後台上傳的商品圖，12 GB 多。</p>
+<p>同一週，負責上架的同事也回報一件怪事：「商品 239 的圖變成另一個商品的，我重新上傳一次，換成商品 202 的圖不見了。」</p>
+<p>這兩件事是同一個上傳功能造成的。這篇先示範怎麼把資料夾裡的檔案和資料表對一次，看清楚哪些檔案有人在用、哪些沒有，再把上傳改成四個設計決定：前後端都限制大小與類型、檔名由系統產生、上傳後先記成「待確認」、清理時先隔離再刪除。</p>
+<p>以下的商店、商品編號、檔名與時間都是虛構的示範情境。檔案與資料是用腳本模擬舊寫法三年的操作產生的（檔案只有開頭幾個 byte 是真的圖片格式，其餘是空白，大小是檔案長度）。文中的 C# 與 SQL 都在 Ubuntu 24.04、.NET 8.0.134 SDK、MariaDB 10.11.14 實際執行過，輸出與文中相同。</p>
+<h2>先盤點：資料夾裡的檔案，和資料表指著的檔案對一次</h2>
+<p>只看資料夾大小，不知道能不能刪。第一步是把「資料表說它在用的檔案」匯出來：</p>
+<div class="hl"><pre><span></span><code>mysql<span class="w"> </span>shop<span class="w"> </span>-N<span class="w"> </span>-B<span class="w"> </span>-e<span class="w"> </span><span class="s2">"SELECT id, image_path FROM products"</span><span class="w"> </span>&gt;<span class="w"> </span>refs.tsv
+</code></pre></div>
+
+<p>再用一支小程式掃過 <code>uploads</code>，和這份清單比對。核心是這幾行（節錄）：</p>
+<div class="hl"><pre><span></span><code><span class="kt">var</span><span class="w"> </span><span class="n">used</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">refs</span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">r</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Name</span><span class="p">).</span><span class="n">Where</span><span class="p">(</span><span class="n">files</span><span class="p">.</span><span class="n">ContainsKey</span><span class="p">).</span><span class="n">ToHashSet</span><span class="p">();</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">unused</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">files</span><span class="p">.</span><span class="n">Values</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="o">!</span><span class="n">used</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">Name</span><span class="p">)).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">shared</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">refs</span><span class="p">.</span><span class="n">GroupBy</span><span class="p">(</span><span class="n">r</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Name</span><span class="p">).</span><span class="n">Where</span><span class="p">(</span><span class="n">g</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Count</span><span class="p">()</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">missing</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">refs</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">r</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="o">!</span><span class="n">files</span><span class="p">.</span><span class="n">ContainsKey</span><span class="p">(</span><span class="n">r</span><span class="p">.</span><span class="n">Name</span><span class="p">)).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">kinds</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">files</span><span class="p">.</span><span class="n">Values</span><span class="p">.</span><span class="n">GroupBy</span><span class="p">(</span><span class="n">f</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">FileSniffer</span><span class="p">.</span><span class="n">Detect</span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">FullName</span><span class="p">))</span>
+<span class="w">    </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">g</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="o">!</span><span class="n">Allowed</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">g</span><span class="p">.</span><span class="n">Key</span><span class="p">)).</span><span class="n">ToList</span><span class="p">();</span>
+</code></pre></div>
+
+<p><code>FileSniffer.Detect</code> 看的是檔案開頭幾個 byte，不看副檔名，後面上傳檢查也用同一支（程式碼在後面）。跑出來是這樣：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：3,793 個檔案裡，有 2,557 個沒有任何商品在用" loading="lazy"><figcaption>實際執行結果：3,793 個檔案裡，有 2,557 個沒有任何商品在用</figcaption></figure>
+<p>每一行都對應一個問題：</p>
+<ul>
+<li><strong>沒有被引用 2,557 個、8.3 GB。</strong> 三分之二的空間是沒有任何商品在用的檔案。</li>
+<li><strong>37 組商品共用同一個檔。</strong> 「商品 239 的圖變成別人的」就是這個：兩個商品上傳了同名的 <code>新圖.jpg</code>，後上傳的蓋掉先上傳的。手機照片的 <code>IMG_xxxx.jpg</code> 流水號在不同手機之間也會重複，一樣會互蓋。</li>
+<li><strong>16 筆指向的檔案不見了。</strong> 示範情境裡，之前有人為了騰空間，手動刪掉一批大於 8 MB 的檔案，其中 16 個其實還有商品在用。只看檔案大小就刪，就會這樣。</li>
+<li><strong>345 個 HEIC，112 個正被商品使用。</strong> iPhone 預設的照片格式，不是每個瀏覽器都能顯示。</li>
+<li><strong>一個 <code>test.php</code> 放在網站目錄裡。</strong> 如果主機會執行 PHP，這個檔案用網址就能打開執行。</li>
+</ul>
+<h2>舊的上傳程式做了什麼</h2>
+<p>示範情境裡的舊程式大致是這樣（示意，沒有實際執行；資料是用同樣的邏輯模擬出來的）：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 舊寫法（示意）：後台選了圖就呼叫這支，表單還沒按儲存</span>
+<span class="na">[HttpPost("api/upload")]</span>
+<span class="k">public</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="n">Task</span><span class="o">&lt;</span><span class="n">IActionResult</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Upload</span><span class="p">(</span><span class="n">IFormFile</span><span class="w"> </span><span class="n">file</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Path</span><span class="p">.</span><span class="n">Combine</span><span class="p">(</span><span class="n">_env</span><span class="p">.</span><span class="n">WebRootPath</span><span class="p">,</span><span class="w"> </span><span class="s">"uploads"</span><span class="p">,</span><span class="w"> </span><span class="n">file</span><span class="p">.</span><span class="n">FileName</span><span class="p">);</span><span class="w">  </span><span class="c1">// 用使用者給的檔名</span>
+<span class="w">    </span><span class="k">using</span><span class="w"> </span><span class="nn">var</span><span class="w"> </span><span class="n">fs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">FileStream</span><span class="p">(</span><span class="n">path</span><span class="p">,</span><span class="w"> </span><span class="n">FileMode</span><span class="p">.</span><span class="n">Create</span><span class="p">);</span><span class="w">                   </span><span class="c1">// 同名就直接覆蓋</span>
+<span class="w">    </span><span class="k">await</span><span class="w"> </span><span class="n">file</span><span class="p">.</span><span class="n">CopyToAsync</span><span class="p">(</span><span class="n">fs</span><span class="p">);</span><span class="w">                                             </span><span class="c1">// 沒有檢查大小與內容</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nf">Ok</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">url</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"/uploads/"</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">file</span><span class="p">.</span><span class="n">FileName</span><span class="w"> </span><span class="p">});</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>加上兩個「沒做的事」：換圖時只改 <code>products.image_path</code>，舊檔不動；刪商品時只刪資料列，檔案不動。孤兒檔就從這幾條路累積起來：</p>
+<figure><img src="fig-2.svg" alt="舊寫法：檔案寫進 uploads 之後，沒有任何地方記得它還有沒有人用" loading="lazy"><figcaption>舊寫法：檔案寫進 uploads 之後，沒有任何地方記得它還有沒有人用</figcaption></figure>
+<p>微軟的 ASP.NET Core 上傳文件也寫明：不要用使用者提供的檔名存檔，要由程式產生安全的檔名。下面四個設計決定，就是把上面每一條路堵起來。</p>
+<h2>決定一：大小與類型，前後端都要擋</h2>
+<p>前端的檢查只是讓使用者早點知道，省得等 9 MB 傳完才被拒絕：</p>
+<div class="hl"><pre><span></span><code><span class="p">&lt;</span><span class="nt">input</span> <span class="na">type</span><span class="o">=</span><span class="s">"file"</span> <span class="na">name</span><span class="o">=</span><span class="s">"file"</span> <span class="na">accept</span><span class="o">=</span><span class="s">"image/jpeg,image/png,image/webp"</span><span class="p">&gt;</span>
+<span class="p">&lt;</span><span class="nt">script</span><span class="p">&gt;</span>
+<span class="w">  </span><span class="c1">// 只是提早提醒，真正的檢查在後端</span>
+<span class="w">  </span><span class="nb">document</span><span class="p">.</span><span class="nx">querySelector</span><span class="p">(</span><span class="s1">'input[name=file]'</span><span class="p">).</span><span class="nx">addEventListener</span><span class="p">(</span><span class="s1">'change'</span><span class="p">,</span><span class="w"> </span><span class="nx">e</span><span class="w"> </span><span class="p">=&gt;</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kd">const</span><span class="w"> </span><span class="nx">f</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">e</span><span class="p">.</span><span class="nx">target</span><span class="p">.</span><span class="nx">files</span><span class="p">[</span><span class="mf">0</span><span class="p">];</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="nx">f</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nx">f</span><span class="p">.</span><span class="nx">size</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">5</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">1024</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mf">1024</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nx">alert</span><span class="p">(</span><span class="sb">`這張圖 </span><span class="si">${</span><span class="p">(</span><span class="nx">f</span><span class="p">.</span><span class="nx">size</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1024</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="mf">1024</span><span class="p">).</span><span class="nx">toFixed</span><span class="p">(</span><span class="mf">1</span><span class="p">)</span><span class="si">}</span><span class="sb"> MB，請小於 5 MB`</span><span class="p">);</span>
+<span class="w">      </span><span class="nx">e</span><span class="p">.</span><span class="nx">target</span><span class="p">.</span><span class="nx">value</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">''</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">});</span>
+<span class="p">&lt;/</span><span class="nt">script</span><span class="p">&gt;</span>
+</code></pre></div>
+
+<p>用 Playwright 選一張 5.6 MB 的圖，跳出「這張圖 5.6 MB，請小於 5 MB」，欄位被清空。但 <code>accept</code> 和這段 JavaScript 都可以被繞過，直接對 API 送請求就不會經過它們，所以後端一定要再檢查一次：</p>
+<div class="hl"><pre><span></span><code><span class="k">public</span><span class="w"> </span><span class="k">record</span><span class="w"> </span><span class="nf">UploadCheck</span><span class="p">(</span><span class="kt">bool</span><span class="w"> </span><span class="n">Ok</span><span class="p">,</span><span class="w"> </span><span class="kt">string?</span><span class="w"> </span><span class="n">Error</span><span class="p">,</span><span class="w"> </span><span class="kt">string?</span><span class="w"> </span><span class="n">Ext</span><span class="p">,</span><span class="w"> </span><span class="kt">string?</span><span class="w"> </span><span class="n">ContentType</span><span class="p">);</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">UploadRules</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">long</span><span class="w"> </span><span class="n">MaxBytes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">5</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1024</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1024</span><span class="p">;</span><span class="w">           </span><span class="c1">// 檔案本身上限 5 MB</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">long</span><span class="w"> </span><span class="n">MaxRequestBytes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">6</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1024</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1024</span><span class="p">;</span><span class="w">    </span><span class="c1">// 整個請求上限，留空間給 multipart 表頭</span>
+
+<span class="w">    </span><span class="k">static</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Ext</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">ContentType</span><span class="p">)</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Allowed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">()</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="na">["jpeg"]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="s">".jpg"</span><span class="p">,</span><span class="w"> </span><span class="s">"image/jpeg"</span><span class="p">),</span>
+<span class="w">        </span><span class="na">["png"]</span><span class="w">  </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="s">".png"</span><span class="p">,</span><span class="w"> </span><span class="s">"image/png"</span><span class="p">),</span>
+<span class="w">        </span><span class="na">["webp"]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">(</span><span class="s">".webp"</span><span class="p">,</span><span class="w"> </span><span class="s">"image/webp"</span><span class="p">),</span>
+<span class="w">    </span><span class="p">};</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">UploadCheck</span><span class="w"> </span><span class="nf">Check</span><span class="p">(</span><span class="kt">long</span><span class="w"> </span><span class="n">length</span><span class="p">,</span><span class="w"> </span><span class="n">ReadOnlySpan</span><span class="o">&lt;</span><span class="kt">byte</span><span class="o">&gt;</span><span class="w"> </span><span class="n">header</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">length</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="p">(</span><span class="k">false</span><span class="p">,</span><span class="w"> </span><span class="s">"檔案是空的"</span><span class="p">,</span><span class="w"> </span><span class="k">null</span><span class="p">,</span><span class="w"> </span><span class="k">null</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">MaxBytes</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="p">(</span><span class="k">false</span><span class="p">,</span><span class="w"> </span><span class="s">$"檔案 {length / 1024.0 / 1024:F1} MB，超過 5 MB"</span><span class="p">,</span><span class="w"> </span><span class="k">null</span><span class="p">,</span><span class="w"> </span><span class="k">null</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">kind</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">FileSniffer</span><span class="p">.</span><span class="n">Detect</span><span class="p">(</span><span class="n">header</span><span class="p">);</span><span class="w">                  </span><span class="c1">// 看內容，不看檔名和瀏覽器送來的 Content-Type</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">Allowed</span><span class="p">.</span><span class="n">TryGetValue</span><span class="p">(</span><span class="n">kind</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="kt">var</span><span class="w"> </span><span class="n">t</span><span class="p">))</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="nf">new</span><span class="p">(</span><span class="k">false</span><span class="p">,</span><span class="w"> </span><span class="s">$"只接受 JPG、PNG、WebP（這個檔案是 {kind}）"</span><span class="p">,</span><span class="w"> </span><span class="k">null</span><span class="p">,</span><span class="w"> </span><span class="k">null</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="nf">new</span><span class="p">(</span><span class="k">true</span><span class="p">,</span><span class="w"> </span><span class="k">null</span><span class="p">,</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">Ext</span><span class="p">,</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">ContentType</span><span class="p">);</span><span class="w">           </span><span class="c1">// 存檔的副檔名由內容決定</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="c1">// 原始檔名只留來顯示：去掉路徑、控制字元，限制長度</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">DisplayName</span><span class="p">(</span><span class="kt">string?</span><span class="w"> </span><span class="n">raw</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Path</span><span class="p">.</span><span class="n">GetFileName</span><span class="p">((</span><span class="n">raw</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="s">""</span><span class="p">).</span><span class="n">Replace</span><span class="p">(</span><span class="sc">'\\'</span><span class="p">,</span><span class="w"> </span><span class="sc">'/'</span><span class="p">));</span>
+<span class="w">        </span><span class="n">name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">string</span><span class="p">(</span><span class="n">name</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">c</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="o">!</span><span class="kt">char</span><span class="p">.</span><span class="n">IsControl</span><span class="p">(</span><span class="n">c</span><span class="p">)).</span><span class="n">ToArray</span><span class="p">()).</span><span class="n">Trim</span><span class="p">();</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">name</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"未命名"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">name</span><span class="p">[..</span><span class="n">Math</span><span class="p">.</span><span class="n">Min</span><span class="p">(</span><span class="n">name</span><span class="p">.</span><span class="n">Length</span><span class="p">,</span><span class="w"> </span><span class="mi">100</span><span class="p">)];</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>判斷內容的 <code>FileSniffer</code>，盤點和上傳用的是同一支：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 看檔案開頭幾個 byte 判斷實際內容，不看副檔名</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">Detect</span><span class="p">(</span><span class="n">ReadOnlySpan</span><span class="o">&lt;</span><span class="kt">byte</span><span class="o">&gt;</span><span class="w"> </span><span class="n">h</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">h</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">3</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xFF</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xD8</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mh">0xFF</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"jpeg"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">h</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">8</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="p">[.</span><span class="mf">.8</span><span class="p">].</span><span class="n">SequenceEqual</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="kt">byte</span><span class="p">[]</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="mh">0x89</span><span class="p">,</span><span class="w"> </span><span class="mh">0x50</span><span class="p">,</span><span class="w"> </span><span class="mh">0x4E</span><span class="p">,</span><span class="w"> </span><span class="mh">0x47</span><span class="p">,</span><span class="w"> </span><span class="mh">0x0D</span><span class="p">,</span><span class="w"> </span><span class="mh">0x0A</span><span class="p">,</span><span class="w"> </span><span class="mh">0x1A</span><span class="p">,</span><span class="w"> </span><span class="mh">0x0A</span><span class="w"> </span><span class="p">}))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"png"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">h</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">12</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="p">[.</span><span class="mf">.4</span><span class="p">].</span><span class="n">SequenceEqual</span><span class="p">(</span><span class="s">"RIFF"</span><span class="n">u8</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="p">[</span><span class="mi">8</span><span class="p">.</span><span class="mf">.12</span><span class="p">].</span><span class="n">SequenceEqual</span><span class="p">(</span><span class="s">"WEBP"</span><span class="n">u8</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"webp"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">h</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">12</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="p">[</span><span class="mi">4</span><span class="p">.</span><span class="mf">.8</span><span class="p">].</span><span class="n">SequenceEqual</span><span class="p">(</span><span class="s">"ftyp"</span><span class="n">u8</span><span class="p">))</span><span class="w">          </span><span class="c1">// HEIC、MOV、MP4 都是 ftyp 開頭，再看後面的品牌</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">h</span><span class="p">[</span><span class="mi">8</span><span class="p">.</span><span class="mf">.12</span><span class="p">].</span><span class="n">SequenceEqual</span><span class="p">(</span><span class="s">"heic"</span><span class="n">u8</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"heic"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">h</span><span class="p">[</span><span class="mi">8</span><span class="p">.</span><span class="mf">.12</span><span class="p">].</span><span class="n">SequenceEqual</span><span class="p">(</span><span class="s">"qt  "</span><span class="n">u8</span><span class="p">)</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"mov"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"ftyp"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">h</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">5</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">h</span><span class="p">[.</span><span class="mf">.5</span><span class="p">].</span><span class="n">SequenceEqual</span><span class="p">(</span><span class="s">"&lt;?php"</span><span class="n">u8</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"php"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="s">"unknown"</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>JPEG 只比前 3 個 byte（<code>FF D8 FF</code>）。微軟文件的範例列的是 <code>FF D8 FF E0</code>、<code>E2</code>、<code>E3</code>，但手機照片常見的是帶 EXIF 的 <code>FF D8 FF E1</code>，照抄範例會把一般手機照片擋掉。</p>
+<p>API 端點用 ASP.NET Core 的 minimal API，<code>RequestSizeLimit</code> 讓超過 6 MB 的請求在讀完之前就被拒絕：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 存放位置在網站根目錄（wwwroot）之外，不能直接用網址打開</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">storageRoot</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">builder</span><span class="p">.</span><span class="n">Configuration</span><span class="p">[</span><span class="s">"StorageRoot"</span><span class="p">]</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="s">"/var/app-data/uploads"</span><span class="p">;</span>
+
+<span class="n">app</span><span class="p">.</span><span class="n">MapPost</span><span class="p">(</span><span class="s">"/api/uploads"</span><span class="p">,</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="p">(</span><span class="n">HttpRequest</span><span class="w"> </span><span class="n">req</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">form</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">req</span><span class="p">.</span><span class="n">ReadFormAsync</span><span class="p">();</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">file</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">form</span><span class="p">.</span><span class="n">Files</span><span class="p">[</span><span class="s">"file"</span><span class="p">];</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">file</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="k">null</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">BadRequest</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">error</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"沒有收到檔案"</span><span class="w"> </span><span class="p">});</span>
+
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">header</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">byte</span><span class="p">[</span><span class="mi">16</span><span class="p">];</span>
+<span class="w">    </span><span class="k">await</span><span class="w"> </span><span class="nf">using</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">file</span><span class="p">.</span><span class="n">OpenReadStream</span><span class="p">())</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">ReadAtLeastAsync</span><span class="p">(</span><span class="n">header</span><span class="p">,</span><span class="w"> </span><span class="n">header</span><span class="p">.</span><span class="n">Length</span><span class="p">,</span><span class="w"> </span><span class="n">throwOnEndOfStream</span><span class="p">:</span><span class="w"> </span><span class="k">false</span><span class="p">);</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">check</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UploadRules</span><span class="p">.</span><span class="n">Check</span><span class="p">(</span><span class="n">file</span><span class="p">.</span><span class="n">Length</span><span class="p">,</span><span class="w"> </span><span class="n">header</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">check</span><span class="p">.</span><span class="n">Ok</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">BadRequest</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">error</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">check</span><span class="p">.</span><span class="n">Error</span><span class="w"> </span><span class="p">});</span>
+
+<span class="w">    </span><span class="c1">// 檔名由系統產生：年/月/隨機值；原始檔名只存進資料表</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">key</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">$"{DateTime.Now:yyyy/MM}/{Guid.NewGuid():N}{check.Ext}"</span><span class="p">;</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">path</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Path</span><span class="p">.</span><span class="n">Combine</span><span class="p">(</span><span class="n">storageRoot</span><span class="p">,</span><span class="w"> </span><span class="n">key</span><span class="p">);</span>
+<span class="w">    </span><span class="n">Directory</span><span class="p">.</span><span class="n">CreateDirectory</span><span class="p">(</span><span class="n">Path</span><span class="p">.</span><span class="n">GetDirectoryName</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">!</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">string</span><span class="w"> </span><span class="n">sha256</span><span class="p">;</span>
+<span class="w">    </span><span class="k">await</span><span class="w"> </span><span class="nf">using</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">src</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">file</span><span class="p">.</span><span class="n">OpenReadStream</span><span class="p">())</span>
+<span class="w">    </span><span class="k">await</span><span class="w"> </span><span class="nf">using</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">dst</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">FileStream</span><span class="p">(</span><span class="n">path</span><span class="p">,</span><span class="w"> </span><span class="n">FileMode</span><span class="p">.</span><span class="n">CreateNew</span><span class="p">))</span><span class="w">   </span><span class="c1">// 已存在就丟例外，絕不覆蓋</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">await</span><span class="w"> </span><span class="n">src</span><span class="p">.</span><span class="n">CopyToAsync</span><span class="p">(</span><span class="n">dst</span><span class="p">);</span>
+<span class="w">        </span><span class="n">dst</span><span class="p">.</span><span class="n">Position</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">        </span><span class="n">sha256</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Convert</span><span class="p">.</span><span class="n">ToHexString</span><span class="p">(</span><span class="k">await</span><span class="w"> </span><span class="n">SHA256</span><span class="p">.</span><span class="n">HashDataAsync</span><span class="p">(</span><span class="n">dst</span><span class="p">)).</span><span class="n">ToLowerInvariant</span><span class="p">();</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="c1">// 接著寫一筆 uploaded_files，status = 'pending'（示範 API 沒有連資料庫，直接回傳這些欄位）</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Created</span><span class="p">(</span><span class="s">$"/files/{key}"</span><span class="p">,</span><span class="w"> </span><span class="k">new</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">storage_key</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">key</span><span class="p">,</span>
+<span class="w">        </span><span class="n">original_name</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">UploadRules</span><span class="p">.</span><span class="n">DisplayName</span><span class="p">(</span><span class="n">file</span><span class="p">.</span><span class="n">FileName</span><span class="p">),</span>
+<span class="w">        </span><span class="n">content_type</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">check</span><span class="p">.</span><span class="n">ContentType</span><span class="p">,</span>
+<span class="w">        </span><span class="n">size_bytes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">file</span><span class="p">.</span><span class="n">Length</span><span class="p">,</span>
+<span class="w">        </span><span class="n">sha256</span><span class="p">,</span>
+<span class="w">        </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"pending"</span>
+<span class="w">    </span><span class="p">});</span>
+<span class="p">}).</span><span class="n">WithMetadata</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">RequestSizeLimitAttribute</span><span class="p">(</span><span class="n">UploadRules</span><span class="p">.</span><span class="n">MaxRequestBytes</span><span class="p">));</span>
+</code></pre></div>
+
+<p>用 curl 送 9 個檔案進去：</p>
+<figure><img src="fig-3.png" alt="實際執行結果：用 curl 對上傳 API 送出 9 個檔案" loading="lazy"><figcaption>實際執行結果：用 curl 對上傳 API 送出 9 個檔案</figcaption></figure>
+<p>9.1 MB 那個請求，伺服器 log 寫的是 <code>Request body too large. The max request body size is 6291456 bytes.</code>。如果 API 前面還有 nginx 之類的反向代理，它也有自己的上限（nginx 的 <code>client_max_body_size</code> 預設 1 MB），要一起調成一致；這部分本文沒有架設驗證。</p>
+<h2>決定二：檔名由系統產生，原始檔名只存在資料表</h2>
+<p>存檔用 <code>年/月/隨機值.副檔名</code>，同名覆蓋就不可能發生，<code>FileMode.CreateNew</code> 再保證萬一撞名也只會報錯、不會蓋掉。上表第 4 個檔案的檔名帶了 <code>../../</code>，因為存檔根本用不到它，就不用擔心路徑被帶到別的資料夾；<code>DisplayName</code> 只取最後的檔名，留給後台顯示。</p>
+<p>存放位置放在 <code>wwwroot</code> 外面。檔案不在網站目錄裡，就算有人上傳了能執行的檔案，也沒有網址能直接打開它；前台要顯示圖片，由程式依資料表的紀錄讀檔回傳。</p>
+<p>每個檔案在資料表裡有一筆紀錄：</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">uploaded_files</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">            </span><span class="nb">BIGINT</span><span class="w"> </span><span class="n">UNSIGNED</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">storage_key</span><span class="w">   </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">80</span><span class="p">)</span><span class="w">  </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">            </span><span class="c1">-- 2026/12/7c50ae57....jpg，系統產生</span>
+<span class="w">  </span><span class="n">original_name</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">            </span><span class="c1">-- 只拿來顯示，不拿來存檔</span>
+<span class="w">  </span><span class="n">content_type</span><span class="w">  </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span><span class="w">  </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">size_bytes</span><span class="w">    </span><span class="nb">INT</span><span class="w"> </span><span class="n">UNSIGNED</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">sha256</span><span class="w">        </span><span class="nb">CHAR</span><span class="p">(</span><span class="mi">64</span><span class="p">)</span><span class="w">     </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">status</span><span class="w">        </span><span class="n">ENUM</span><span class="p">(</span><span class="s1">'pending'</span><span class="p">,</span><span class="s1">'attached'</span><span class="p">,</span><span class="s1">'deleted'</span><span class="p">,</span><span class="s1">'purged'</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="s1">'pending'</span><span class="p">,</span>
+<span class="w">  </span><span class="n">uploaded_by</span><span class="w">   </span><span class="nb">INT</span><span class="w"> </span><span class="n">UNSIGNED</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w">    </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="k">CURRENT_TIMESTAMP</span><span class="p">,</span>
+<span class="w">  </span><span class="n">status_at</span><span class="w">     </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="k">CURRENT_TIMESTAMP</span><span class="p">,</span>
+<span class="w">  </span><span class="k">UNIQUE</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">uq_storage_key</span><span class="w"> </span><span class="p">(</span><span class="n">storage_key</span><span class="p">),</span>
+<span class="w">  </span><span class="k">KEY</span><span class="w"> </span><span class="n">ix_status</span><span class="w"> </span><span class="p">(</span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="n">status_at</span><span class="p">)</span>
+<span class="p">);</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">            </span><span class="nb">INT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">name</span><span class="w">          </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">image_file_id</span><span class="w"> </span><span class="nb">BIGINT</span><span class="w"> </span><span class="n">UNSIGNED</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">fk_products_image</span><span class="w"> </span><span class="k">FOREIGN</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">image_file_id</span><span class="p">)</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">uploaded_files</span><span class="p">(</span><span class="n">id</span><span class="p">)</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>商品改存 <code>image_file_id</code>，外鍵讓「商品指向一個不存在的檔案紀錄」寫不進去。<code>sha256</code> 可以拿來找重複上傳的同一張圖，日後要查「這張圖是誰、什麼時候傳的」也有地方查。</p>
+<h2>決定三：上傳先記成 pending，按下儲存才掛上去</h2>
+<p>選圖就上傳的體驗可以保留（使用者能先看到預覽），但上傳完只是 <code>pending</code>。按下儲存時，在同一個交易裡把新圖改成 <code>attached</code>、舊圖改成 <code>deleted</code>：</p>
+<div class="hl"><pre><span></span><code><span class="k">DELIMITER</span><span class="w"> </span><span class="o">//</span>
+<span class="c1">-- 儲存商品表單時才把圖「掛上去」；舊圖標成 deleted，不直接刪檔</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">OR</span><span class="w"> </span><span class="k">REPLACE</span><span class="w"> </span><span class="k">PROCEDURE</span><span class="w"> </span><span class="n">save_product_image</span><span class="p">(</span><span class="k">IN</span><span class="w"> </span><span class="n">p_product</span><span class="w"> </span><span class="nb">INT</span><span class="p">,</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="n">p_file</span><span class="w"> </span><span class="nb">BIGINT</span><span class="p">,</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="n">p_user</span><span class="w"> </span><span class="nb">INT</span><span class="p">,</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="n">p_now</span><span class="w"> </span><span class="n">DATETIME</span><span class="p">)</span>
+<span class="k">BEGIN</span>
+<span class="w">  </span><span class="k">DECLARE</span><span class="w"> </span><span class="n">EXIT</span><span class="w"> </span><span class="k">HANDLER</span><span class="w"> </span><span class="k">FOR</span><span class="w"> </span><span class="k">SQLEXCEPTION</span><span class="w"> </span><span class="k">BEGIN</span><span class="w"> </span><span class="k">ROLLBACK</span><span class="p">;</span><span class="w"> </span><span class="n">RESIGNAL</span><span class="p">;</span><span class="w"> </span><span class="k">END</span><span class="p">;</span>
+<span class="w">  </span><span class="k">START</span><span class="w"> </span><span class="k">TRANSACTION</span><span class="p">;</span>
+<span class="w">  </span><span class="c1">-- 只能用自己剛上傳、還沒被用掉的檔案</span>
+<span class="w">  </span><span class="k">UPDATE</span><span class="w"> </span><span class="n">uploaded_files</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'attached'</span><span class="p">,</span><span class="w"> </span><span class="n">status_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_now</span>
+<span class="w">   </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_file</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'pending'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">uploaded_by</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_user</span><span class="p">;</span>
+<span class="w">  </span><span class="k">IF</span><span class="w"> </span><span class="k">ROW_COUNT</span><span class="p">()</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">THEN</span>
+<span class="w">    </span><span class="n">SIGNAL</span><span class="w"> </span><span class="k">SQLSTATE</span><span class="w"> </span><span class="s1">'45000'</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="k">MESSAGE_TEXT</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'檔案不存在、已被使用或不是這位使用者上傳的'</span><span class="p">;</span>
+<span class="w">  </span><span class="k">END</span><span class="w"> </span><span class="k">IF</span><span class="p">;</span>
+<span class="w">  </span><span class="c1">-- 原本的圖改成 deleted，等清理排程處理</span>
+<span class="w">  </span><span class="k">UPDATE</span><span class="w"> </span><span class="n">uploaded_files</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">image_file_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">id</span>
+<span class="w">     </span><span class="k">SET</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'deleted'</span><span class="p">,</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">status_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_now</span>
+<span class="w">   </span><span class="k">WHERE</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_product</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">p_file</span><span class="p">;</span>
+<span class="w">  </span><span class="k">UPDATE</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">image_file_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_file</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_product</span><span class="p">;</span>
+<span class="w">  </span><span class="k">COMMIT</span><span class="p">;</span>
+<span class="k">END</span><span class="w"> </span><span class="o">//</span>
+<span class="k">DELIMITER</span><span class="w"> </span><span class="p">;</span>
+</code></pre></div>
+
+<p>示範寫成預存程序，是為了直接在 MariaDB 執行；寫在應用程式的交易裡也是同樣三步。刪除商品時，同樣先把它的圖改成 <code>deleted</code> 再刪資料列。用別人上傳的檔案 id 去存，會被擋下來：</p>
+<div class="hl"><pre><span></span><code>$ mysql shop_v2 -e "CALL save_product_image(1, 1, 2, NOW());"
+ERROR 1644 (45000) at line 1: 檔案不存在、已被使用或不是這位使用者上傳的
+</code></pre></div>
+
+<p>每個檔案的一生就變成四個狀態：</p>
+<figure><img src="fig-4.svg" alt="每個上傳檔案都有狀態；清理排程只處理 pending 太久與 deleted 太久的" loading="lazy"><figcaption>每個上傳檔案都有狀態；清理排程只處理 pending 太久與 deleted 太久的</figcaption></figure>
+<p><code>deleted</code> 多等 7 天，是留給「刪錯了要救回來」的時間；長短依你的使用情況決定。</p>
+<h2>決定四：清理排程，先隔離、再刪除</h2>
+<p>用模擬資料跑這套設計兩週：324 個檔案，<code>attached</code> 170、<code>pending</code> 103、<code>deleted</code> 51。每晚的清理先撈候選：</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- 清理候選：放棄的上傳超過 1 天、標記刪除超過 7 天，而且沒有任何商品還指著它</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">storage_key</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">uploaded_files</span><span class="w"> </span><span class="n">f</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="p">((</span><span class="n">f</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'pending'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">created_at</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="o">@</span><span class="n">now</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="nb">INTERVAL</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">DAY</span><span class="p">)</span>
+<span class="w">     </span><span class="k">OR</span><span class="w"> </span><span class="p">(</span><span class="n">f</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'deleted'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">status_at</span><span class="w">  </span><span class="o">&lt;</span><span class="w"> </span><span class="o">@</span><span class="n">now</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="nb">INTERVAL</span><span class="w"> </span><span class="mi">7</span><span class="w"> </span><span class="k">DAY</span><span class="p">))</span>
+<span class="w">   </span><span class="k">AND</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">image_file_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">id</span><span class="p">)</span>
+<span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">id</span><span class="p">;</span>
+</code></pre></div>
+
+<p>最後那個 <code>NOT EXISTS</code> 不是多餘的。示範資料裡放了一筆被舊維護腳本誤標成 <code>deleted</code>、其實還在用的圖，用這段查詢就找得到：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">status</span><span class="p">,</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">status_at</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">product_id</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">uploaded_files</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">products</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">image_file_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">id</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">f</span><span class="p">.</span><span class="n">status</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="s1">'attached'</span><span class="p">;</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>+----+---------+---------------------+------------+
+| id | status  | status_at           | product_id |
++----+---------+---------------------+------------+
+| 48 | deleted | 2026-12-06 23:10:00 |          5 |
++----+---------+---------------------+------------+
+</code></pre></div>
+
+<p>狀態欄寫錯，靠 <code>NOT EXISTS</code> 擋住，不會刪到商品 5 的圖。這段查詢也適合每天跑一次，有結果就通知負責人。</p>
+<p>候選清單交給清理程式，移到依日期分的隔離資料夾，不直接刪（節錄）：</p>
+<div class="hl"><pre><span></span><code><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">c</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">ReadLines</span><span class="p">(</span><span class="n">listTsv</span><span class="p">).</span><span class="n">Select</span><span class="p">(</span><span class="n">l</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">l</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">'\t'</span><span class="p">)))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">src</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Path</span><span class="p">.</span><span class="n">Combine</span><span class="p">(</span><span class="n">root</span><span class="p">,</span><span class="w"> </span><span class="n">c</span><span class="p">[</span><span class="mi">1</span><span class="p">]);</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">fi</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">FileInfo</span><span class="p">(</span><span class="n">src</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">fi</span><span class="p">.</span><span class="n">Exists</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">gone</span><span class="o">++</span><span class="p">;</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="c1">// 舊系統同名會覆蓋：列清單之後被重新上傳的檔案，跳過</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">c</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">fi</span><span class="p">.</span><span class="n">LastWriteTimeUtc</span><span class="p">.</span><span class="n">Ticks</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kt">long</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="mi">2</span><span class="p">]))</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">changed</span><span class="o">++</span><span class="p">;</span><span class="w"> </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"  跳過 {c[1]}：列清單後被改過"</span><span class="p">);</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="n">moved</span><span class="o">++</span><span class="p">;</span><span class="w"> </span><span class="n">bytes</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">fi</span><span class="p">.</span><span class="n">Length</span><span class="p">;</span><span class="w"> </span><span class="n">movedIds</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="mi">0</span><span class="p">]);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">apply</span><span class="p">)</span><span class="w"> </span><span class="k">continue</span><span class="p">;</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">dst</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Path</span><span class="p">.</span><span class="n">Combine</span><span class="p">(</span><span class="n">dayDir</span><span class="p">,</span><span class="w"> </span><span class="n">c</span><span class="p">[</span><span class="mi">1</span><span class="p">]);</span>
+<span class="w">    </span><span class="n">Directory</span><span class="p">.</span><span class="n">CreateDirectory</span><span class="p">(</span><span class="n">Path</span><span class="p">.</span><span class="n">GetDirectoryName</span><span class="p">(</span><span class="n">dst</span><span class="p">)</span><span class="o">!</span><span class="p">);</span>
+<span class="w">    </span><span class="n">File</span><span class="p">.</span><span class="n">Move</span><span class="p">(</span><span class="n">src</span><span class="p">,</span><span class="w"> </span><span class="n">dst</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>先不加 <code>--apply</code> 跑一次（dry-run）看數字，確認合理再真的搬。移走的 id 再用一行 <code>UPDATE</code> 改成 <code>purged</code>。</p>
+<p>隔離區要用「資料夾名稱的日期」判斷什麼時候刪，不能用檔案的修改時間。<code>File.Move</code> 在同一個磁碟上搬檔，修改時間不會變：示範裡那個 <code>IMG_2231.MOV</code> 搬進隔離區後，修改時間還是 2025-04-11，用 <code>find -mtime +30 -delete</code> 清隔離區，它會在搬進來的當天就被刪掉。所以刪除這一步看資料夾名稱：</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/bin/bash</span>
+<span class="c1"># 隔離區依「移進來的日期」分資料夾；看資料夾名稱刪 30 天前的，不看檔案的修改時間</span>
+<span class="nv">root</span><span class="o">=</span><span class="si">${</span><span class="nv">1</span><span class="k">:-</span><span class="p">/var/app-data/quarantine</span><span class="si">}</span>
+<span class="nv">cutoff</span><span class="o">=</span><span class="k">$(</span>date<span class="w"> </span>-d<span class="w"> </span><span class="s2">"</span><span class="si">${</span><span class="nv">2</span><span class="k">:-</span><span class="nv">today</span><span class="si">}</span><span class="s2"> -30 days"</span><span class="w"> </span>+%F<span class="k">)</span>
+<span class="k">for</span><span class="w"> </span>d<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="s2">"</span><span class="nv">$root</span><span class="s2">"</span>/*/<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span><span class="nv">name</span><span class="o">=</span><span class="k">$(</span>basename<span class="w"> </span><span class="s2">"</span><span class="nv">$d</span><span class="s2">"</span><span class="k">)</span>
+<span class="w">  </span><span class="o">[[</span><span class="w"> </span><span class="s2">"</span><span class="nv">$name</span><span class="s2">"</span><span class="w"> </span><span class="o">=</span>~<span class="w"> </span>^<span class="o">[</span><span class="m">0</span>-9<span class="o">]{</span><span class="m">4</span><span class="o">}</span>-<span class="o">[</span><span class="m">0</span>-9<span class="o">]{</span><span class="m">2</span><span class="o">}</span>-<span class="o">[</span><span class="m">0</span>-9<span class="o">]{</span><span class="m">2</span><span class="o">}</span>$<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="s2">"</span><span class="nv">$name</span><span class="s2">"</span><span class="w"> </span>&lt;<span class="w"> </span><span class="s2">"</span><span class="nv">$cutoff</span><span class="s2">"</span><span class="w"> </span><span class="o">]]</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>rm<span class="w"> </span>-rf<span class="w"> </span>--<span class="w"> </span><span class="s2">"</span><span class="nv">$d</span><span class="s2">"</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"刪除 </span><span class="nv">$name</span><span class="s2">"</span>
+<span class="k">done</span>
+</code></pre></div>
+
+<h2>舊資料夾怎麼收尾</h2>
+<p>新設計上線後，舊的 <code>uploads</code> 還是要處理。同一支清理程式也能用在這裡：盤點程式把「沒被引用、超過 90 天」的檔案寫成清單，第三欄記下列清單當下的修改時間。舊系統在清理期間還在跑，同名上傳會覆蓋檔案，所以清理程式會跳過「列清單之後被改過」的檔案。示範裡在 dry-run 和真的搬之間，模擬有人重新上傳了 <code>IMG_2206.jpg</code> 並掛到一個商品上：</p>
+<figure><img src="fig-5.png" alt="實際執行結果：新設計的每晚清理，與舊資料夾的一次性收尾" loading="lazy"><figcaption>實際執行結果：新設計的每晚清理，與舊資料夾的一次性收尾</figcaption></figure>
+<p>新設計那邊「檔案已不存在」的 1 筆，是示範裡故意在程式之外手動刪掉的。實際遇到時要先查是誰動了檔案，確認後再一樣改成 <code>purged</code>。</p>
+<p>舊資料夾從 12.3 GB 降到 5.2 GB，<code>test.php</code> 也跟著移出網站目錄。被引用的檔案從 1,236 變成 1,237，就是那張被重新上傳的 <code>IMG_2206.jpg</code>，它沒有被搬走。剩下幾件事程式沒辦法自己決定，要列給負責上架的人：</p>
+<ul>
+<li><strong>37 組共用同一個檔的商品</strong>（清理後剩 96 個商品）：只有一個商品的圖是對的，其他要重新上傳。</li>
+<li><strong>16 個指向不存在檔案的商品</strong>：要從備份找回，或重新上傳。</li>
+<li><strong>112 個正在使用的 HEIC</strong>：轉成 JPG 後重新掛上。</li>
+<li><strong>90 天內的 366 個沒被引用的檔案</strong>：等之後的排程處理，或確認後一起移走。</li>
+</ul>
+<p>舊檔案都搬到新的存放位置、寫進 <code>uploaded_files</code> 之後，舊的 <code>uploads</code> 資料夾就可以整個退場。這段搬移本文沒有示範。</p>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>檔案有沒有人用，只能拿檔案和資料表比。</strong> 只看大小或日期就刪，示範裡就刪掉了 16 個還在用的檔案。</li>
+<li><strong>不要用使用者給的檔名存檔。</strong> 同名覆蓋、路徑跳脫都從這裡來；檔名由系統產生，原始檔名只存在資料表給人看。</li>
+<li><strong>類型看內容，不看副檔名；大小前後端都要擋。</strong> 前端只是提醒，後端才算數，而且要在讀完整個請求之前就拒絕。</li>
+<li><strong>每個檔案都要有狀態。</strong> 上傳、掛上、換掉、清掉，各記一次，清理排程才有依據，不用猜。</li>
+<li><strong>清理先隔離、再刪除，刪除看資料夾日期。</strong> 搬檔不會改修改時間，用 <code>-mtime</code> 清隔離區會把剛搬進來的檔案馬上刪掉。</li>
+</ul>
+<p>如果你的系統也有上傳資料夾越長越大、商品圖互相蓋掉的情況，問達工作室可以先把檔案和資料表對一次，找出哪些能清、哪些要人工處理，再把上傳改成檔名由系統產生、每個檔案有狀態、能安全清理的寫法。</p>
+<blockquote>
+<p>本文的盤點與清理程式（C# 主控台程式）、上傳 API（ASP.NET Core minimal API）、資料表與預存程序、候選與檢查查詢、隔離區刪除腳本，都在 Ubuntu 24.04 沙盒（.NET 8.0.134 SDK、MariaDB 10.11.14）上實際執行過，文中的輸出與實際輸出相同；兩張終端機結果圖與 API 結果表是把實際輸出重排成圖片，數字未更動，API 結果表的存檔名稱有縮寫。前端的大小檢查用 Playwright 內建的 Chromium 實際執行過。舊資料夾與新設計兩週的資料，是用 Python 腳本模擬操作產生的虛構資料；檔案只有開頭幾個 byte 是真的格式標頭，大小是檔案長度，不是真的圖片。「舊寫法」的 Controller 是示意，沒有實際執行。呼叫預存程序的錯誤輸出，省略了 mysql 在錯誤前重複印出的查詢句。示範上傳 API 沒有連資料庫，<code>uploaded_files</code> 的寫入與商品 <code>image_file_id</code> 改用 SQL 直接執行。前台依資料表讀檔回傳圖片的端點沒有實作；nginx 的上傳上限、HEIC 的瀏覽器支援度、舊檔搬到新存放位置的做法，本文沒有實際驗證。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
