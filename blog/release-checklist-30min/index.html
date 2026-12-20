@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>開發機跑 migration 一切正常，正式機卡在第三句、down 也回不去：沒有 QA 的小團隊，上線前 30 分鐘先測「做了就回不去」的事｜問達工作室</title>
+<meta name="description" content="小團隊沒有專職測試人員，上線前的時間通常都花在測新功能，真正出事的卻常是資料庫 migration。這篇用一個示範情境重現：開發機 50 筆資料演練 up、down 都通過，正式資料的副本卻在第三句失敗、down 也失敗，4,037 支電話已經被改寫。接著用「出錯回得去嗎、影響多少人」排出上線前 30 分鐘的檢查順序，附一支在正式資料副本上演練 up 與 down 的腳本。文中 bash 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:title" content="開發機跑 migration 一切正常，正式機卡在第三句、down 也回不去：沒有 QA 的小團隊，上線前 30 分鐘先測「做了就回不去」的事｜問達工作室">
+<meta property="og:description" content="小團隊沒有專職測試人員，上線前的時間通常都花在測新功能，真正出事的卻常是資料庫 migration。這篇用一個示範情境重現：開發機 50 筆資料演練 up、down 都通過，正式資料的副本卻在第三句失敗、down 也失敗，4,037 支電話已經被改寫。接著用「出錯回得去嗎、影響多少人」排出上線前 30 分鐘的檢查順序，附一支在正式資料副本上演練 up 與 down 的腳本。文中 bash 與 SQL 都在 MariaDB 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/release-checklist-30min/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>開發機跑 migration 一切正常，正式機卡在第三句、down 也回不去：沒有 QA 的小團隊，上線前 30 分鐘先測「做了就回不去」的事</h1>
+<div class="meta"><span>2026-12-20</span><span>測試</span></div>
+<p>週五晚上九點，一個小型網購系統要上線「手機號碼驗證」。團隊兩位工程師，沒有專職測試人員。新功能在開發機上測了三天，簡訊驗證碼、重送、逾時都試過；資料庫的 migration 也在開發機跑過 up 和 down，都沒問題。</p>
+<p>正式機一跑 migration，第三句就停了：</p>
+<div class="hl"><pre><span></span><code>ERROR 1062 (23000) at line 3: Duplicate entry '0955259919' for key 'uq_phone'
+</code></pre></div>
+
+<p>工程師想先退回去，跑 down，第一句又停了；想重跑 up，這次第一句就報「欄位已經存在」。會員表停在一個「改了一半」的狀態：新欄位加上去了，4,037 支電話裡的「-」已經被拿掉，唯一索引沒建起來。原本的電話長什麼樣子，沒有地方查得回來。</p>
+<p>新功能本身一個 bug 都沒有。出事的是那份在開發機上「測過」的 migration。這篇用這個情境說明兩件事：上線前時間不夠的時候，先測哪些；以及最該先測的 migration，怎麼在 10 分鐘內演練完。</p>
+<p>以下的系統名稱、會員資料與時間都是虛構的示範情境。文中的 bash 與 SQL 都在 Ubuntu 24.04、MariaDB 10.11.14 實際執行過，輸出與文中相同。</p>
+<h2>開發機為什麼測不出來</h2>
+<p>這次的 migration 長這樣：</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- v1/up.sql</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">ADD</span><span class="w"> </span><span class="k">COLUMN</span><span class="w"> </span><span class="n">phone_verified</span><span class="w"> </span><span class="n">TINYINT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">phone</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">REPLACE</span><span class="p">(</span><span class="n">phone</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="s1">''</span><span class="p">);</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">ADD</span><span class="w"> </span><span class="k">UNIQUE</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">uq_phone</span><span class="w"> </span><span class="p">(</span><span class="n">phone</span><span class="p">);</span>
+
+<span class="c1">-- v1/down.sql</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">DROP</span><span class="w"> </span><span class="k">INDEX</span><span class="w"> </span><span class="n">uq_phone</span><span class="p">;</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">DROP</span><span class="w"> </span><span class="k">COLUMN</span><span class="w"> </span><span class="n">phone_verified</span><span class="p">;</span>
+</code></pre></div>
+
+<p>意思是：加一個「電話已驗證」欄位，把電話統一成不含「-」的格式，再規定電話不能重複，避免同一支手機驗證兩個帳號。</p>
+<p>開發機上的會員是工程師自己產生的 50 筆測試資料，格式整齊、沒有重複。正式機有 12 萬筆，是好幾年來會員自己填的：大約每 30 筆就有一筆寫成 <code>0912-345-678</code>，還有 37 位會員用「有 -」和「沒有 -」各註冊過一次。去掉「-」之後，這 37 組就重複了，唯一索引建不起來。</p>
+<p>更麻煩的是失敗之後的狀態。MySQL 與 MariaDB 的 <code>ALTER TABLE</code> 會隱含提交（implicit commit）：每一句 DDL 執行前後都會先把交易提交掉，所以就算把整份 migration 包在 <code>START TRANSACTION</code> 和 <code>ROLLBACK</code> 之間，前面已經跑完的也收不回來。在正式資料的副本上試一次：</p>
+<div class="hl"><pre><span></span><code><span class="k">START</span><span class="w"> </span><span class="k">TRANSACTION</span><span class="p">;</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">ADD</span><span class="w"> </span><span class="k">COLUMN</span><span class="w"> </span><span class="n">phone_verified</span><span class="w"> </span><span class="n">TINYINT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">phone</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">REPLACE</span><span class="p">(</span><span class="n">phone</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="s1">''</span><span class="p">);</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">ADD</span><span class="w"> </span><span class="k">UNIQUE</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">uq_phone</span><span class="w"> </span><span class="p">(</span><span class="n">phone</span><span class="p">);</span>
+<span class="k">ROLLBACK</span><span class="p">;</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>ERROR 1062 (23000) at line 4: Duplicate entry '0955259919' for key 'uq_phone'
+欄位還在
+1
+還有幾筆帶有減號
+0
+</code></pre></div>
+
+<p>（用 <code>mariadb --force</code> 執行，讓出錯後還會繼續跑到 <code>ROLLBACK</code> 和最後的兩個查詢。）<code>ROLLBACK</code> 之後，欄位還在，帶「-」的電話一筆都不剩。PostgreSQL 和 SQL Server 的大多數 DDL 可以包在交易裡一起退回，這一點本文沒有在這兩種資料庫實際執行；用 MySQL／MariaDB 的系統，要當成「每一句都會直接生效」來規劃。</p>
+<p>所以這份 migration 有兩個問題，開發機都測不出來：<strong>資料不像正式資料</strong>，檢查不到重複；<strong>down 沒有對應 up 做的每一件事</strong>，<code>UPDATE</code> 改掉的原值沒有存下來，也就沒有東西可以還原。開發機上沒有帶「-」的電話，<code>UPDATE</code> 等於什麼都沒改，down 之後當然「回到原狀」。</p>
+<h2>30 分鐘要排順序：先問「出錯回得去嗎」</h2>
+<p>沒有 QA 的小團隊，上線前的測試時間通常都花在新功能上，因為那是這次寫的東西、最有感覺。但新功能出錯，多半換回舊版程式就好；真正讓人熬夜的，是做了就收不回來的事。</p>
+<p>所以排順序時，對這次上線的每一項改動問兩個問題：</p>
+<ol>
+<li><strong>出錯之後回得去嗎？</strong> 改資料、改結構、寄出去的信和簡訊、扣過的款，都回不去，或者要花很大力氣才回得去。只改程式邏輯和畫面的，換回舊版就好。</li>
+<li><strong>影響多少人？</strong> 登入、下單、付款這種每個人都會走的路，比只有後台某個人會用的報表優先。</li>
+</ol>
+<figure><img src="fig-1.svg" alt="上線前的檢查順序：先找出回不去的改動，再看影響多少人；最後把回滾步驟寫下來" loading="lazy"><figcaption>上線前的檢查順序：先找出回不去的改動，再看影響多少人；最後把回滾步驟寫下來</figcaption></figure>
+<p>照這個順序，這次上線要先測的是 migration，再來是上線後 24 小時內會跑的排程（例如夜裡寄生日優惠簡訊的批次，會讀到剛改過的電話欄位），然後是主流程，新功能本身反而排在後面：它已經被測了三天，是這次上線裡最不缺測試的部分。</p>
+<h2>第一優先：在正式資料的副本上演練 up 和 down</h2>
+<p>做法很單純：上線前一天，把最近一次的正式備份還原到一台測試資料庫（還原步驟可以參考<a href="https://hn83320589.github.io/wenda-studio/blog/backup-restore-drill/">〈備份每天都顯示成功，要還原時才發現只有一張表〉</a>），然後在上面把這次的 migration 完整跑一次：</p>
+<ol>
+<li>記下每張表的結構與資料 checksum</li>
+<li>跑事前檢查（有的話），不通過就停，什麼都不改</li>
+<li>跑 up，記時間；再跑 down</li>
+<li>再記一次結構與 checksum，和第 1 步比對：down 之後有沒有真的回到原狀</li>
+</ol>
+<p>下面這支腳本做的就是這四步：</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/usr/bin/env bash</span>
+<span class="c1"># 在「正式資料的副本」上演練一次 migration：</span>
+<span class="c1"># 事前檢查 → up → down → 比對結構與資料是否回到原狀</span>
+<span class="c1"># 用法：./preflight.sh &lt;資料庫&gt; &lt;migration 資料夾&gt;</span>
+<span class="nb">set</span><span class="w"> </span>-u
+<span class="nv">DB</span><span class="o">=</span><span class="nv">$1</span><span class="p">;</span><span class="w"> </span><span class="nv">M</span><span class="o">=</span><span class="nv">$2</span>
+q<span class="o">()</span><span class="w"> </span><span class="o">{</span><span class="w"> </span>mariadb<span class="w"> </span>-N<span class="w"> </span>-B<span class="w"> </span><span class="s2">"</span><span class="nv">$DB</span><span class="s2">"</span><span class="w"> </span>-e<span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="o">}</span>
+
+snapshot<span class="o">()</span><span class="w"> </span><span class="o">{</span><span class="w">   </span><span class="c1"># 每張表的結構與 checksum，用來判斷「回到原狀了嗎」</span>
+<span class="w">  </span><span class="k">for</span><span class="w"> </span>t<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="k">$(</span>q<span class="w"> </span><span class="s2">"SHOW TABLES"</span><span class="k">)</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">    </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"表 </span><span class="nv">$t</span><span class="s2"> 結構 </span><span class="k">$(</span>q<span class="w"> </span><span class="s2">"SHOW CREATE TABLE \`</span><span class="nv">$t</span><span class="s2">\`"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-f2<span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span><span class="s1">'s/ AUTO_INCREMENT=[0-9]*//'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>md5sum<span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-c1-8<span class="k">)</span><span class="s2">"</span>
+<span class="w">    </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"表 </span><span class="nv">$t</span><span class="s2"> 資料 </span><span class="k">$(</span>q<span class="w"> </span><span class="s2">"CHECKSUM TABLE \`</span><span class="nv">$t</span><span class="s2">\`"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>cut<span class="w"> </span>-f2<span class="k">)</span><span class="s2">"</span>
+<span class="w">  </span><span class="k">done</span>
+<span class="o">}</span>
+
+run<span class="o">()</span><span class="w"> </span><span class="o">{</span><span class="w">        </span><span class="c1"># 執行一個 SQL 檔，印出秒數；失敗時印出第幾行、什麼錯</span>
+<span class="w">  </span><span class="nb">local</span><span class="w"> </span><span class="nv">start</span><span class="o">=</span><span class="k">$(</span>date<span class="w"> </span>+%s.%N<span class="k">)</span><span class="w"> </span>err
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="nv">err</span><span class="o">=</span><span class="k">$(</span>mariadb<span class="w"> </span><span class="s2">"</span><span class="nv">$DB</span><span class="s2">"</span><span class="w"> </span>&lt;<span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="k">)</span><span class="p">;</span><span class="w"> </span><span class="k">then</span>
+<span class="w">    </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'  %-8s 成功  %.1f 秒\n'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$2</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>date<span class="w"> </span>+%s.%N<span class="k">)</span><span class="s2"> - </span><span class="nv">$start</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>bc<span class="k">)</span><span class="s2">"</span>
+<span class="w">  </span><span class="k">else</span>
+<span class="w">    </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'  %-8s 失敗  %s\n'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$2</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$err</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span><span class="s1">'^ERROR'</span><span class="k">)</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="m">1</span>
+<span class="w">  </span><span class="k">fi</span>
+<span class="o">}</span>
+
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"■ </span><span class="nv">$M</span><span class="s2"> 在 </span><span class="nv">$DB</span><span class="s2"> 演練（</span><span class="k">$(</span>q<span class="w"> </span><span class="s2">"SELECT COUNT(*) FROM members"</span><span class="k">)</span><span class="s2"> 位會員）"</span>
+snapshot<span class="w"> </span>&gt;<span class="w"> </span>/tmp/before.txt
+
+<span class="k">if</span><span class="w"> </span><span class="o">[</span><span class="w"> </span>-f<span class="w"> </span><span class="s2">"</span><span class="nv">$M</span><span class="s2">/check.sql"</span><span class="w"> </span><span class="o">]</span><span class="p">;</span><span class="w"> </span><span class="k">then</span><span class="w">           </span><span class="c1"># 事前檢查：每一列「說明&lt;TAB&gt;筆數」，筆數要是 0</span>
+<span class="w">  </span><span class="nv">bad</span><span class="o">=</span><span class="k">$(</span>mariadb<span class="w"> </span>-N<span class="w"> </span>-B<span class="w"> </span><span class="s2">"</span><span class="nv">$DB</span><span class="s2">"</span><span class="w"> </span>&lt;<span class="w"> </span><span class="s2">"</span><span class="nv">$M</span><span class="s2">/check.sql"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>awk<span class="w"> </span>-F<span class="s1">'\t'</span><span class="w"> </span><span class="s1">'$2 &gt; 0 {print $1 " " $2}'</span><span class="k">)</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="o">[</span><span class="w"> </span>-n<span class="w"> </span><span class="s2">"</span><span class="nv">$bad</span><span class="s2">"</span><span class="w"> </span><span class="o">]</span><span class="p">;</span><span class="w"> </span><span class="k">then</span>
+<span class="w">    </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"  事前檢查 不通過：</span><span class="nv">$bad</span><span class="s2">"</span>
+<span class="w">    </span>snapshot<span class="w"> </span><span class="p">|</span><span class="w"> </span>diff<span class="w"> </span>-q<span class="w"> </span>/tmp/before.txt<span class="w"> </span>-<span class="w"> </span>&gt;<span class="w"> </span>/dev/null<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"  結果     擋下，沒有改到任何東西"</span>
+<span class="w">    </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
+<span class="w">  </span><span class="k">fi</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"  事前檢查 通過"</span>
+<span class="k">fi</span>
+
+run<span class="w"> </span><span class="s2">"</span><span class="nv">$M</span><span class="s2">/up.sql"</span><span class="w"> </span><span class="s2">"up"</span>
+<span class="nv">up_ok</span><span class="o">=</span><span class="nv">$?</span>
+run<span class="w"> </span><span class="s2">"</span><span class="nv">$M</span><span class="s2">/down.sql"</span><span class="w"> </span><span class="s2">"down"</span>
+
+snapshot<span class="w"> </span>&gt;<span class="w"> </span>/tmp/after.txt
+<span class="k">if</span><span class="w"> </span>diff<span class="w"> </span>-q<span class="w"> </span>/tmp/before.txt<span class="w"> </span>/tmp/after.txt<span class="w"> </span>&gt;<span class="w"> </span>/dev/null<span class="p">;</span><span class="w"> </span><span class="k">then</span>
+<span class="w">  </span><span class="o">[</span><span class="w"> </span><span class="nv">$up_ok</span><span class="w"> </span>-eq<span class="w"> </span><span class="m">0</span><span class="w"> </span><span class="o">]</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"  結果     通過：down 之後結構與資料都回到原狀"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">                   </span><span class="o">||</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"  結果     up 失敗，但沒有留下變更"</span>
+<span class="k">else</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"  結果     回不去，和演練前不同的地方："</span>
+<span class="w">  </span>diff<span class="w"> </span>/tmp/before.txt<span class="w"> </span>/tmp/after.txt<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span><span class="s1">'^[&lt;&gt;]'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>awk<span class="w"> </span><span class="s1">'{print "           " $3 " 的" $4 "不同"}'</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sort<span class="w"> </span>-u
+<span class="w">  </span><span class="nb">exit</span><span class="w"> </span><span class="m">1</span>
+<span class="k">fi</span>
+</code></pre></div>
+
+<p><code>SHOW CREATE TABLE</code> 去掉 <code>AUTO_INCREMENT=</code> 之後取雜湊，比的是結構；<code>CHECKSUM TABLE</code> 比的是整張表的資料。腳本裡的會員數查詢寫死了 <code>members</code> 表，用在別的系統要改掉。同一份 v1 migration，在開發機和正式資料的副本各跑一次：</p>
+<figure><img src="fig-2.png" alt="實際執行結果：同一份 migration，開發機 50 筆全部通過；正式資料的副本 up 失敗、down 也失敗，結構和資料都回不去" loading="lazy"><figcaption>實際執行結果：同一份 migration，開發機 50 筆全部通過；正式資料的副本 up 失敗、down 也失敗，結構和資料都回不去</figcaption></figure>
+<p>開發機那一次的「通過」不是假的，down 之後確實回到原狀；只是它的資料裡沒有任何一筆會被 <code>UPDATE</code> 改到。正式資料的副本把三件事一次攤開：up 停在第三句、down 停在第一句（索引根本沒建起來）、會員表的結構和資料都和演練前不同。</p>
+<p>這些在週五晚上九點才發現，和在前一天的測試庫上發現，處理起來是兩回事。</p>
+<h2>改法：把回不去的拆開，檢查不過的先不上</h2>
+<p>v1 把三件性質不同的事塞在一起：加欄位（回得去）、改寫資料（回不去）、加唯一索引（可能失敗）。拆成兩份：</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- v2a/up.sql：先把要改的原值存起來，down 才回得去</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members_phone_bak</span><span class="w"> </span><span class="k">AS</span>
+<span class="w">  </span><span class="k">SELECT</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">phone</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">phone</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">'%-%'</span><span class="p">;</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">phone</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">REPLACE</span><span class="p">(</span><span class="n">phone</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="s1">''</span><span class="p">)</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">phone</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">'%-%'</span><span class="p">;</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">ADD</span><span class="w"> </span><span class="k">COLUMN</span><span class="w"> </span><span class="n">phone_verified</span><span class="w"> </span><span class="n">TINYINT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+
+<span class="c1">-- v2a/down.sql</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">DROP</span><span class="w"> </span><span class="k">COLUMN</span><span class="w"> </span><span class="n">phone_verified</span><span class="p">;</span>
+<span class="c1">-- 只還原上線後沒被改過的電話，避免蓋掉會員自己改的新號碼</span>
+<span class="k">UPDATE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">members_phone_bak</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">b</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">id</span>
+<span class="w">   </span><span class="k">SET</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">phone</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">b</span><span class="p">.</span><span class="n">phone</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">m</span><span class="p">.</span><span class="n">phone</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">REPLACE</span><span class="p">(</span><span class="n">b</span><span class="p">.</span><span class="n">phone</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="s1">''</span><span class="p">);</span>
+<span class="k">DROP</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members_phone_bak</span><span class="p">;</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code><span class="c1">-- v2b/check.sql：筆數不是 0 就不准跑 up</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="s1">'去掉 - 之後重複的電話（組）'</span><span class="p">,</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span>
+<span class="w">  </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="k">REPLACE</span><span class="p">(</span><span class="n">phone</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="s1">''</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">HAVING</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="n">d</span><span class="p">;</span>
+
+<span class="c1">-- v2b/up.sql</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">ADD</span><span class="w"> </span><span class="k">UNIQUE</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">uq_phone</span><span class="w"> </span><span class="p">(</span><span class="n">phone</span><span class="p">);</span>
+
+<span class="c1">-- v2b/down.sql</span>
+<span class="k">ALTER</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">DROP</span><span class="w"> </span><span class="k">INDEX</span><span class="w"> </span><span class="n">uq_phone</span><span class="p">;</span>
+</code></pre></div>
+
+<p>v2a 的 down 多了一個條件：只還原「目前的值還是當初轉換結果」的電話。上線之後如果有會員自己改了號碼，down 不會把它蓋回舊號碼。這一點也在副本上試過：跑完 v2a 的 up，把 #30 會員的電話改成 <code>0987000111</code>，再跑 down，#30 保留新號碼，沒被改過的 #60 還原成原本的 <code>0900-475-140</code>。</p>
+<p>同一份正式資料的副本，重新還原後再演練一次：</p>
+<figure><img src="fig-3.png" alt="實際執行結果：v2a 在正式資料的副本上 up、down 都通過並回到原狀；v2b 的事前檢查找到 37 組重複，在 up 之前就擋下" loading="lazy"><figcaption>實際執行結果：v2a 在正式資料的副本上 up、down 都通過並回到原狀；v2b 的事前檢查找到 37 組重複，在 up 之前就擋下</figcaption></figure>
+<p>v2a 可以照常上線；v2b 先不上。37 組重複要怎麼處理（合併帳號、通知會員擇一、保留較早註冊的那個），是業務判斷，不是工程師在上線當晚能替老闆決定的。先把清單拉給負責的人：</p>
+<div class="hl"><pre><span></span><code><span class="k">SELECT</span><span class="w"> </span><span class="k">REPLACE</span><span class="p">(</span><span class="n">phone</span><span class="p">,</span><span class="w"> </span><span class="s1">'-'</span><span class="p">,</span><span class="w"> </span><span class="s1">''</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">電話</span><span class="p">,</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">帳號數</span><span class="p">,</span>
+<span class="w">       </span><span class="n">GROUP_CONCAT</span><span class="p">(</span><span class="n">CONCAT</span><span class="p">(</span><span class="s1">'#'</span><span class="p">,</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="s1">' '</span><span class="p">,</span><span class="w"> </span><span class="n">phone</span><span class="p">)</span><span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="n">SEPARATOR</span><span class="w"> </span><span class="s1">'、'</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="err">帳號</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="err">電話</span><span class="w"> </span><span class="k">HAVING</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="k">MIN</span><span class="p">(</span><span class="n">id</span><span class="p">)</span><span class="w"> </span><span class="k">LIMIT</span><span class="w"> </span><span class="mi">3</span><span class="p">;</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>+------------+-----------+-----------------------------------------+
+| 電話       | 帳號數    | 帳號                                    |
++------------+-----------+-----------------------------------------+
+| 0900007919 |         2 | #1 0900007919、#120001 0900-007-919     |
+| 0923764919 |         2 | #3001 0923764919、#120002 0923-764-919  |
+| 0947521919 |         2 | #6001 0947521919、#120003 0947-521-919  |
++------------+-----------+-----------------------------------------+
+</code></pre></div>
+
+<p>這也代表上線的程式不能假設「電話一定不重複」。v2b 還沒上之前，驗證功能要自己處理一支電話對到兩個帳號的情況，例如先擋下並提示聯絡客服。這是 migration 演練帶出來的程式需求，開發機上永遠不會出現。</p>
+<p>演練時間要記下來。示範環境 12 萬筆、v2a 的 up 是 0.1 秒；正式機的硬體與負載不同，實際時間會不一樣，但至少知道是秒、分鐘還是小時的量級，才能決定要不要停機、要停多久。</p>
+<h2>剩下 20 分鐘：排程、對外寄送、主流程、回滾</h2>
+<p>migration 演練完，剩下的項目不需要寫程式，照表逐項打勾就好：</p>
+<figure><img src="fig-4.png" alt="30 分鐘上線檢查表（示範）：時間依風險排序，前一天先把正式備份還原到測試庫" loading="lazy"><figcaption>30 分鐘上線檢查表（示範）：時間依風險排序，前一天先把正式備份還原到測試庫</figcaption></figure>
+<p>幾個容易漏掉的地方：</p>
+<ul>
+<li><strong>正式資料的副本會寄出真的簡訊。</strong> 副本裡是真實的電話與 Email，在上面跑排程或測寄送前，一定要先把寄送設定換掉。副本也是個資，用完就刪，不要留在測試機上。</li>
+<li><strong>排程看「上線後第一次」幾點跑。</strong> 這次的生日簡訊批次凌晨兩點才跑，上線當下一切正常，出事時所有人都睡了。crontab 的時間怎麼確認，可以參考<a href="https://hn83320589.github.io/wenda-studio/blog/crontab-three-traps/">〈排程設成「每月第一個星期一」，結果連三天都寄出月結表〉</a>。</li>
+<li><strong>主流程每項只走一條路。</strong> 30 分鐘不夠做完整測試，目標是確認「最多人會走的路沒有斷」。要改的是舊系統、又怕改壞原本的行為，那是另一件事，需要事先補測試，見<a href="https://hn83320589.github.io/wenda-studio/blog/characterization-tests/">〈改舊系統前，先替「現在的行為」補測試〉</a>。</li>
+<li><strong>回滾要先寫觸發條件。</strong> 例如「上線後 30 分鐘內，下單失敗超過 3 次就回滾」。沒有事先講好，出事時大家會先花半小時討論要不要回滾。</li>
+</ul>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>時間不夠時，先測回不去的事。</strong> 新功能出錯換回舊版就好；改壞的資料、寄出去的簡訊收不回來。</li>
+<li><strong>開發機的資料太乾淨。</strong> 這次 migration 在 50 筆測試資料上 up、down 都通過，因為沒有任何一筆會被改到。演練要用正式資料的副本。</li>
+<li><strong>MySQL／MariaDB 的 DDL 一句一句生效。</strong> 包在交易裡也退不回去，所以 down 要對應 up 做的每一件事；會改寫資料的，原值要先存起來。</li>
+<li><strong>把會失敗的和回不去的拆開。</strong> 加唯一索引這種可能被資料擋下的，前面放一道事前檢查，不通過就什麼都不改。</li>
+<li><strong>演練的結果是決策的依據。</strong> 37 組重複帳號怎麼處理、要不要停機、多久內要回滾，都是看了演練結果才能決定的事。</li>
+</ul>
+<p>如果你的團隊也是「沒有 QA、上線靠大家多看一眼」，問達工作室可以幫你把下一次上線的改動排出風險順序，寫好可以在正式資料副本上演練的檢查，和一份出事時照著做的回滾步驟。</p>
+<blockquote>
+<p>本文的示範資料（開發機 50 筆、正式資料副本 120,037 筆，其中 4,037 筆電話含「-」、37 組去掉「-」後重複）、v1 與 v2 的 migration、交易測試、<code>preflight.sh</code>、重複電話清單查詢，以及「down 不覆蓋會員自己改過的電話」的測試，都在 Ubuntu 24.04 沙盒（MariaDB 10.11.14，client 字元集 utf8mb4）上實際執行過，文中的輸出與實際輸出相同；兩張終端機結果圖是把實際輸出重排成圖片，文字未更動，執行秒數重跑時會略有不同。示範資料是用 SQL 依規則產生的虛構資料。DDL 隱含提交只在 MariaDB 實際執行過，MySQL 的部分依官方文件；PostgreSQL 與 SQL Server 的交易式 DDL 沒有在本文環境執行；30 分鐘檢查表的時間分配是示範建議，不是量測結果；生日簡訊批次、回滾觸發條件是情境設定，沒有實作。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
