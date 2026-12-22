@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分店上傳 20,000 筆，系統只寫進 19,990 筆，再跑一次又變 19,965：AI 把匯入改成 Parallel.ForEach，迴圈裡的 List、Dictionary 和 += 都不安全｜問達工作室</title>
+<meta name="description" content="匯入程式請 AI 加速，foreach 換成 Parallel.ForEach 後從 22 秒變 6 秒，但同一份檔案跑十次得到十個不同的筆數與金額，偶爾還在半夜拋出 InvalidOperationException。這篇用示範情境實際重現：怎麼用「同一份資料跑多次」和「並行度設 1」確認是並行問題、為什麼 List.Add、Dictionary 與 += 會掉資料，以及兩種修法和上線前的比對方式。文中 C# 程式都在 .NET 8 實際執行過。">
+<meta property="og:title" content="分店上傳 20,000 筆，系統只寫進 19,990 筆，再跑一次又變 19,965：AI 把匯入改成 Parallel.ForEach，迴圈裡的 List、Dictionary 和 += 都不安全｜問達工作室">
+<meta property="og:description" content="匯入程式請 AI 加速，foreach 換成 Parallel.ForEach 後從 22 秒變 6 秒，但同一份檔案跑十次得到十個不同的筆數與金額，偶爾還在半夜拋出 InvalidOperationException。這篇用示範情境實際重現：怎麼用「同一份資料跑多次」和「並行度設 1」確認是並行問題、為什麼 List.Add、Dictionary 與 += 會掉資料，以及兩種修法和上線前的比對方式。文中 C# 程式都在 .NET 8 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/parallel-foreach-shared-state/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>分店上傳 20,000 筆，系統只寫進 19,990 筆，再跑一次又變 19,965：AI 把匯入改成 Parallel.ForEach，迴圈裡的 List、Dictionary 和 += 都不安全</h1>
+<div class="meta"><span>2026-12-22</span><span>AI 生成程式</span></div>
+<p>匯入程式每晚把各分店上傳的銷售明細寫進系統，順便產生日報：總金額、各分店幾筆。資料越來越多，跑得越來越久，於是請 AI「讓它跑快一點」。</p>
+<p>AI 的改法很乾脆：把 <code>foreach</code> 換成 <code>Parallel.ForEach</code>，同時跑 16 筆。測試時跑一次，從 22 秒變成 6 秒，筆數看起來差不多，就上線了。</p>
+<p>一週後會計對帳，發現三件事：</p>
+<ul>
+<li>分店上傳 20,000 筆，系統明細只有 19,990 筆</li>
+<li>日報的總金額，和上傳檔自己加起來的金額不一樣</li>
+<li>某幾天半夜匯入失敗，錯誤是 <code>InvalidOperationException</code>，早上重跑一次又「成功」了</li>
+</ul>
+<p>以下的系統、分店代號、金額都是虛構的示範情境。文中的 C# 程式都在 Ubuntu 24.04 沙盒（2 核心、.NET SDK 8.0.134、執行階段 8.0.34）實際執行過，輸出與文中相同。</p>
+<h2>示範程式</h2>
+<p>示範資料是 20,000 筆固定亂數種子產生的明細，每筆是「序號、分店、單價、數量」。每筆的處理用 <code>Thread.Sleep(1)</code> 模擬查一次商品資料的等待，所以逐筆跑大約 22 秒。</p>
+<div class="hl"><pre><span></span><code><span class="k">public</span><span class="w"> </span><span class="k">record</span><span class="w"> </span><span class="nf">SaleLine</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">No</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Store</span><span class="p">,</span><span class="w"> </span><span class="kt">decimal</span><span class="w"> </span><span class="n">Subtotal</span><span class="p">);</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">ImportResult</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">SaleLine</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Lines</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">get</span><span class="p">;</span><span class="w"> </span><span class="k">set</span><span class="p">;</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">();</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">decimal</span><span class="w"> </span><span class="n">Total</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">get</span><span class="p">;</span><span class="w"> </span><span class="k">set</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="o">&gt;</span><span class="w"> </span><span class="n">CountByStore</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">get</span><span class="p">;</span><span class="w"> </span><span class="k">set</span><span class="p">;</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">();</span>
+<span class="p">}</span>
+
+<span class="c1">// 每一筆的驗證與換算；Thread.Sleep(1) 模擬每筆都要查一次商品資料的等待時間</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">SaleLine</span><span class="w"> </span><span class="nf">Parse</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">line</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">f</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">line</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">','</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">price</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">decimal</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="n">CultureInfo</span><span class="p">.</span><span class="n">InvariantCulture</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">qty</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">3</span><span class="p">]);</span>
+<span class="w">    </span><span class="n">Thread</span><span class="p">.</span><span class="n">Sleep</span><span class="p">(</span><span class="mi">1</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">SaleLine</span><span class="p">(</span><span class="kt">int</span><span class="p">.</span><span class="n">Parse</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="mi">0</span><span class="p">]),</span><span class="w"> </span><span class="n">f</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span><span class="w"> </span><span class="n">price</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">qty</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>原本的寫法一筆一筆來，結果放進同一個 <code>ImportResult</code>：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 原本的寫法：一筆一筆來</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">ImportResult</span><span class="w"> </span><span class="nf">Original</span><span class="p">(</span><span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">lines</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">ImportResult</span><span class="p">();</span>
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">line</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">lines</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">sale</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Parse</span><span class="p">(</span><span class="n">line</span><span class="p">);</span>
+<span class="w">        </span><span class="n">result</span><span class="p">.</span><span class="n">Lines</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="n">sale</span><span class="p">);</span>
+<span class="w">        </span><span class="n">result</span><span class="p">.</span><span class="n">Total</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">sale</span><span class="p">.</span><span class="n">Subtotal</span><span class="p">;</span>
+<span class="w">        </span><span class="n">result</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">[</span><span class="n">sale</span><span class="p">.</span><span class="n">Store</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">result</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">.</span><span class="n">GetValueOrDefault</span><span class="p">(</span><span class="n">sale</span><span class="p">.</span><span class="n">Store</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">result</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>AI 改過的版本，迴圈裡面一個字都沒動，只換了外面那一層：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// AI 改的「加速版」：迴圈換成 Parallel.ForEach，其他照舊</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">ImportResult</span><span class="w"> </span><span class="nf">AiParallel</span><span class="p">(</span><span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">lines</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">maxDop</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">16</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">ImportResult</span><span class="p">();</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">options</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">ParallelOptions</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">MaxDegreeOfParallelism</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">maxDop</span><span class="w"> </span><span class="p">};</span>
+<span class="w">    </span><span class="n">Parallel</span><span class="p">.</span><span class="n">ForEach</span><span class="p">(</span><span class="n">lines</span><span class="p">,</span><span class="w"> </span><span class="n">options</span><span class="p">,</span><span class="w"> </span><span class="n">line</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">sale</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Parse</span><span class="p">(</span><span class="n">line</span><span class="p">);</span>
+<span class="w">        </span><span class="n">result</span><span class="p">.</span><span class="n">Lines</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="n">sale</span><span class="p">);</span><span class="w">                       </span><span class="c1">// List&lt;T&gt; 不是執行緒安全</span>
+<span class="w">        </span><span class="n">result</span><span class="p">.</span><span class="n">Total</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">sale</span><span class="p">.</span><span class="n">Subtotal</span><span class="p">;</span><span class="w">                </span><span class="c1">// 讀、加、寫三步，不是一步</span>
+<span class="w">        </span><span class="n">result</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">[</span><span class="n">sale</span><span class="p">.</span><span class="n">Store</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w">             </span><span class="c1">// Dictionary 同時寫入會壞掉</span>
+<span class="w">            </span><span class="n">result</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">.</span><span class="n">GetValueOrDefault</span><span class="p">(</span><span class="n">sale</span><span class="p">.</span><span class="n">Store</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">    </span><span class="p">});</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">result</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>註解是為了這篇文章加的，AI 給的版本沒有這三行提醒。也就是說，從程式碼表面看不出任何異狀：能編譯、沒有警告、大部分時候也不會報錯。</p>
+<h2>第一步：同一份檔案，跑十次</h2>
+<p>資料問題（格式錯、編碼錯、某幾筆被規則擋掉）有一個特性：同一份檔案跑幾次，錯的都是同樣那幾筆。所以先做最便宜的檢查，同一份檔案連跑十次，每次都是新開的程式：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：同一份 20,000 筆的檔案，AI 版跑十次（第 5 次的錯誤訊息與第 3 次相同，以「同上」省略）" loading="lazy"><figcaption>實際執行結果：同一份 20,000 筆的檔案，AI 版跑十次（第 5 次的錯誤訊息與第 3 次相同，以「同上」省略）</figcaption></figure>
+<p>十次裡有八次「成功」，但八個答案沒有一個相同，也沒有一個是對的；另外兩次直接失敗。這就是半夜失敗、早上重跑又「成功」的原因：重跑只是換了一個錯法。</p>
+<p>還有一個更直接的線索：<strong>同一次執行裡，數字自己對不起來</strong>。第 1 次的明細是 19,990 筆，各店筆數加起來卻是 19,995。兩個數字來自同一個迴圈、同一批資料，照理一定相等；不相等，代表迴圈裡同時有好幾個人在寫，各自掉了不同的資料。</p>
+<h2>第二步：並行度設成 1，再跑一次</h2>
+<p>要確認是並行造成的，不需要改程式邏輯，只要把同時執行的數量設成 1：</p>
+<div class="hl"><pre><span></span><code>$ ./SalesImport ai-dop1      # 同一個 AiParallel，MaxDegreeOfParallelism = 1
+明細 20,000 筆  合計   60,866,626.0  各店筆數加總 20,000  22.03 秒
+</code></pre></div>
+
+<p>一次只跑一筆，結果就和原本的逐筆版完全一樣，時間也回到 22 秒。程式邏輯沒錯，錯在「同時」。</p>
+<p>整個判斷流程整理如下：</p>
+<figure><img src="fig-2.svg" alt="資料對不上時，先分清楚是資料問題還是並行問題" loading="lazy"><figcaption>資料對不上時，先分清楚是資料問題還是並行問題</figcaption></figure>
+<p>接手的程式不只一個地方平行化時，先用 grep 把所有平行區塊找出來（示範程式的實際輸出，第 108 行是註解）：</p>
+<div class="hl"><pre><span></span><code>$ grep -rnE "Parallel\.(For|ForEach)|AsParallel|Task\.WhenAll|Task\.Run" --include=*.cs .
+./Program.cs:108:    // AI 改的「加速版」：迴圈換成 Parallel.ForEach，其他照舊
+./Program.cs:113:        Parallel.ForEach(lines, options, line =&gt;
+./Program.cs:129:        Parallel.ForEach(lines, new ParallelOptions { MaxDegreeOfParallelism = 16 }, line =&gt;
+./Program.cs:145:        var sales = lines.AsParallel().AsOrdered().WithDegreeOfParallelism(16).Select(Parse).ToList();
+</code></pre></div>
+
+<p>找到之後，每一個區塊只問一個問題：<strong>迴圈裡面有沒有寫入迴圈外面宣告的東西？</strong> 讀可以，寫就要停下來看。</p>
+<h2>為什麼這三行會掉資料</h2>
+<h3><code>total += x</code> 是三個動作</h3>
+<p><code>result.Total += sale.Subtotal</code> 看起來是一行，實際上是「讀出目前的值、加上去、寫回去」。兩個執行緒同時做，就會互相蓋掉：</p>
+<figure><img src="fig-3.svg" alt="示意：兩個執行緒同時加總，其中一筆被蓋掉（時序為說明用，不是實際紀錄）" loading="lazy"><figcaption>示意：兩個執行緒同時加總，其中一筆被蓋掉（時序為說明用，不是實際紀錄）</figcaption></figure>
+<p>想用 <code>Interlocked.Add</code> 解決的話，會先撞到另一件事：它只支援 <code>int</code> 和 <code>long</code>，沒有 <code>decimal</code> 的版本。實際編譯的結果：</p>
+<div class="hl"><pre><span></span><code>error CS1503: Argument 1: cannot convert from 'ref decimal' to 'ref int'
+error CS1503: Argument 2: cannot convert from 'decimal' to 'int'
+</code></pre></div>
+
+<p>金額要嘛改用「以分為單位的 <code>long</code>」，要嘛用 lock，要嘛乾脆不要在平行區塊裡加總（後面的修法二）。</p>
+<h3><code>List&lt;T&gt;.Add</code> 也是好幾個動作</h3>
+<p><code>Add</code> 內部要把資料放進陣列的下一格、再把筆數加一。兩個執行緒同時拿到同一格，其中一筆就被蓋掉，筆數也可能少加。官方文件對 <code>List&lt;T&gt;</code> 的說明是：多個執行緒同時讀沒問題，但只要有寫入，就要自己同步。陣列容量不夠、要擴充的那一刻，也可能直接拋出例外；本文的執行沒有遇到這種情況。</p>
+<h3><code>Dictionary</code> 同時寫入：.NET 8 會發現並拋例外</h3>
+<p>各店筆數是「讀出目前的數字、加一、寫回去」，同樣會掉；更嚴重的是 <code>Dictionary</code> 內部結構可能被改壞。.NET 8 偵測到這種情況會丟出上面那個 <code>InvalidOperationException</code>，訊息直接寫明「A concurrent update was performed on this collection」。看到這句，幾乎就能確定是並行寫入。</p>
+<p>較舊的 .NET Framework 沒有這個偵測，常見的症狀是程式卡在 <code>Dictionary</code> 裡、CPU 吃滿不動；這點本文沒有在 .NET Framework 上實際執行，是依常見案例整理，請自行確認。</p>
+<p>同一類問題還有：共用同一個 <code>Random</code>、<code>StringBuilder</code>，或在平行區塊裡共用同一個資料庫連線、同一個 EF Core <code>DbContext</code>。<code>DbContext</code> 也不是執行緒安全的，這部分本文沒有實際執行。</p>
+<h2>兩種修法</h2>
+<h3>修法一：共用的部分包進 lock</h3>
+<p>最小的改動是把「寫入共用結果」的三行包進 <code>lock</code>，慢的 <code>Parse</code> 留在外面：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 修法一：共用的部分全部包進 lock（Parse 在 lock 外面，才有加速）</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">ImportResult</span><span class="w"> </span><span class="nf">WithLock</span><span class="p">(</span><span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">lines</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">ImportResult</span><span class="p">();</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">gate</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">object</span><span class="p">();</span>
+<span class="w">    </span><span class="n">Parallel</span><span class="p">.</span><span class="n">ForEach</span><span class="p">(</span><span class="n">lines</span><span class="p">,</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">ParallelOptions</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">MaxDegreeOfParallelism</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">16</span><span class="w"> </span><span class="p">},</span><span class="w"> </span><span class="n">line</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">sale</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Parse</span><span class="p">(</span><span class="n">line</span><span class="p">);</span>
+<span class="w">        </span><span class="k">lock</span><span class="w"> </span><span class="p">(</span><span class="n">gate</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">result</span><span class="p">.</span><span class="n">Lines</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="n">sale</span><span class="p">);</span>
+<span class="w">            </span><span class="n">result</span><span class="p">.</span><span class="n">Total</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">sale</span><span class="p">.</span><span class="n">Subtotal</span><span class="p">;</span>
+<span class="w">            </span><span class="n">result</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">[</span><span class="n">sale</span><span class="p">.</span><span class="n">Store</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">result</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">.</span><span class="n">GetValueOrDefault</span><span class="p">(</span><span class="n">sale</span><span class="p">.</span><span class="n">Store</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">});</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">result</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>如果把 <code>Parse</code> 也包進 lock，就等於又變回一次一筆，平行化白做了。</p>
+<h3>修法二：平行只負責「算」，加總回到單一執行緒</h3>
+<p>更好維護的做法，是讓平行的部分只做「讀輸入、回傳結果」，不碰任何共用的東西；收集、加總、分組都在平行結束之後，由單一執行緒做：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 修法二：平行只負責「算」，加總回到單一執行緒</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">ImportResult</span><span class="w"> </span><span class="nf">ComputeThenSum</span><span class="p">(</span><span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">lines</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">sales</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lines</span><span class="p">.</span><span class="n">AsParallel</span><span class="p">().</span><span class="n">AsOrdered</span><span class="p">().</span><span class="n">WithDegreeOfParallelism</span><span class="p">(</span><span class="mi">16</span><span class="p">).</span><span class="n">Select</span><span class="p">(</span><span class="n">Parse</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">ImportResult</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">Lines</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sales</span><span class="p">,</span>
+<span class="w">        </span><span class="n">Total</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sales</span><span class="p">.</span><span class="n">Sum</span><span class="p">(</span><span class="n">s</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Subtotal</span><span class="p">),</span>
+<span class="w">        </span><span class="n">CountByStore</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sales</span><span class="p">.</span><span class="n">GroupBy</span><span class="p">(</span><span class="n">s</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Store</span><span class="p">).</span><span class="n">ToDictionary</span><span class="p">(</span><span class="n">g</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Key</span><span class="p">,</span><span class="w"> </span><span class="n">g</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Count</span><span class="p">())</span>
+<span class="w">    </span><span class="p">};</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>這個寫法沒有任何 lock，也沒有要記得「哪裡要同步」，之後的人改加總規則時不會不小心踩到。<code>AsOrdered()</code> 讓結果維持原本檔案的順序，下面會看到這件事有多重要。</p>
+<h2>上線前：拿逐筆版當標準答案，比對 20 次</h2>
+<p>這次的教訓是「跑一次、看起來差不多」不算測試。示範程式加了一個檢查模式：逐筆版跑一次當標準答案，新版本跑 N 次，逐項比筆數、金額、各店筆數，再比明細順序：</p>
+<div class="hl"><pre><span></span><code><span class="kt">var</span><span class="w"> </span><span class="n">expected</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Import</span><span class="p">.</span><span class="n">Original</span><span class="p">(</span><span class="n">lines</span><span class="p">);</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">same</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">orderOnly</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">wrong</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">failed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">t</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">t</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">times</span><span class="p">;</span><span class="w"> </span><span class="n">t</span><span class="o">++</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">try</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">run</span><span class="p">(</span><span class="n">lines</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">bool</span><span class="w"> </span><span class="n">numbersOk</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Lines</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">expected</span><span class="p">.</span><span class="n">Lines</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Total</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">expected</span><span class="p">.</span><span class="n">Total</span>
+<span class="w">            </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">expected</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">.</span><span class="n">Count</span>
+<span class="w">            </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">.</span><span class="n">All</span><span class="p">(</span><span class="n">kv</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">expected</span><span class="p">.</span><span class="n">CountByStore</span><span class="p">.</span><span class="n">GetValueOrDefault</span><span class="p">(</span><span class="n">kv</span><span class="p">.</span><span class="n">Key</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">kv</span><span class="p">.</span><span class="n">Value</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">bool</span><span class="w"> </span><span class="n">orderOk</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">numbersOk</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Lines</span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">No</span><span class="p">).</span><span class="n">SequenceEqual</span><span class="p">(</span><span class="n">expected</span><span class="p">.</span><span class="n">Lines</span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">No</span><span class="p">));</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">orderOk</span><span class="p">)</span><span class="w"> </span><span class="n">same</span><span class="o">++</span><span class="p">;</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">numbersOk</span><span class="p">)</span><span class="w"> </span><span class="n">orderOnly</span><span class="o">++</span><span class="p">;</span><span class="w"> </span><span class="k">else</span><span class="w"> </span><span class="n">wrong</span><span class="o">++</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">catch</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">failed</span><span class="o">++</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<figure><img src="fig-4.png" alt="實際執行結果：四種寫法各比對 20 次；耗時是另外新開程式各跑一次的結果" loading="lazy"><figcaption>實際執行結果：四種寫法各比對 20 次；耗時是另外新開程式各跑一次的結果</figcaption></figure>
+<p>lock 版的數字 20 次全對，但明細順序 20 次都和原本不同。如果後面的步驟有用到順序，例如依序編流水號、輸出檔案給分店比對、或「同一張單的第二筆覆蓋第一筆」這種規則，lock 版就會帶來新的問題；修法二的 <code>AsOrdered()</code> 則讓順序和原本一致。</p>
+<p>修正後的結構：</p>
+<figure><img src="fig-5.svg" alt="修正後的匯入：平行的部分不碰共用狀態，收集與加總在平行結束後才做" loading="lazy"><figcaption>修正後的匯入：平行的部分不碰共用狀態，收集與加總在平行結束後才做</figcaption></figure>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>同一份資料跑多次，結果不同，先懷疑並行。</strong> 資料問題每次錯得一樣；並行問題每次錯得不一樣。</li>
+<li><strong>同一次執行的數字自己對不起來，是很強的訊號。</strong> 明細 19,990 筆、各店加總 19,995 筆，來自同一個迴圈卻不相等。</li>
+<li><strong>並行度設 1 是最便宜的確認方法。</strong> 不改邏輯，結果變正確，就確定錯在「同時」。</li>
+<li><strong>平行區塊裡不寫共用的變數與集合。</strong> 讓平行只負責算、回傳結果，收集與加總回到單一執行緒，比到處加 lock 好維護。</li>
+<li><strong>「重跑就好了」不是修好了。</strong> 偶發的例外和每天不同的筆數，常常是同一個原因。</li>
+<li><strong>AI 改的加速，要用同一份資料和原本的版本比對多次再上線。</strong> 跑一次、筆數差不多，什麼都證明不了。</li>
+</ul>
+<p>如果你的系統也有「重跑就正常」「每天差幾筆、差的還不一樣」的狀況，問達工作室可以先用同一份資料重現、確認是不是並行造成的，再把平行區塊改成不碰共用狀態的寫法，並留下一支上線前能重複執行的比對程式。</p>
+<blockquote>
+<p>本文的示範資料、逐筆版、AI 版、兩種修法、比對模式與 grep，都在 Ubuntu 24.04 沙盒（2 核心、.NET SDK 8.0.134、執行階段 8.0.34）實際執行過，文中的輸出與實際輸出相同；十次執行與比對結果圖是把實際輸出重排成圖片，數字未更動。十次執行的結果是三輪實際執行中的第一輪，三輪 30 次共失敗 3 次，每輪的錯誤筆數都不同，並行問題每次執行結果本來就不會一樣，自行執行時數字會和文中不同；文中的 <code>./SalesImport</code> 指建置輸出的執行檔。<code>Thread.Sleep(1)</code> 是模擬每筆查詢的等待；加速幅度會依每筆實際花在等待還是計算上而不同，在 CPU 計算為主的情況下，2 核心沙盒的加速很有限。<code>Interlocked.Add</code> 不支援 <code>decimal</code> 有實際編譯確認；<code>List&lt;T&gt;</code> 擴充容量時拋例外、.NET Framework 的 <code>Dictionary</code> 並行寫入卡住、EF Core <code>DbContext</code> 不可共用，都沒有在本文環境執行。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
