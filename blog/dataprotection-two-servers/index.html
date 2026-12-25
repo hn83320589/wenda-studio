@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>加開第二台主機後，後台每按幾下就跳回登入頁、預約表單送出變 400：兩台主機各用各的 Data Protection 金鑰｜問達工作室</title>
+<meta name="description" content="一套 ASP.NET Core 後台加開第二台主機、用負載平衡輪流分配後，員工常被踢回登入頁，顧客的預約表單送出時偶爾出現 400，新主機每重新部署一次所有人都要重新登入。這篇用示範情境把狀況實際重現，說明登入 cookie 和表單 token 是靠哪一把金鑰解開、怎麼確認兩台主機用的不是同一把，以及「只共用金鑰資料夾」為什麼還不夠。程式都實際執行過。">
+<meta property="og:title" content="加開第二台主機後，後台每按幾下就跳回登入頁、預約表單送出變 400：兩台主機各用各的 Data Protection 金鑰｜問達工作室">
+<meta property="og:description" content="一套 ASP.NET Core 後台加開第二台主機、用負載平衡輪流分配後，員工常被踢回登入頁，顧客的預約表單送出時偶爾出現 400，新主機每重新部署一次所有人都要重新登入。這篇用示範情境把狀況實際重現，說明登入 cookie 和表單 token 是靠哪一把金鑰解開、怎麼確認兩台主機用的不是同一把，以及「只共用金鑰資料夾」為什麼還不夠。程式都實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/dataprotection-two-servers/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>加開第二台主機後，後台每按幾下就跳回登入頁、預約表單送出變 400：兩台主機各用各的 Data Protection 金鑰</h1>
+<div class="meta"><span>2026-12-25</span><span>部署與環境</span></div>
+<p>年底促銷前，一間家具門市的系統多了一台主機。原本的後台跑在一台舊主機上，主機商另外用容器開了一台新的，前面放負載平衡，請求輪流分給兩台。程式沒有改，兩台跑的是同一版。</p>
+<p>上線隔天，兩邊都有人反映：</p>
+<ul>
+<li><strong>門市人員</strong>：後台看訂單看到一半，突然跳回登入頁；登入後按幾下又跳回去。最氣的是編輯完按儲存，也被送回登入頁，剛填的東西不見了。</li>
+<li><strong>顧客</strong>：網站上的「到府丈量預約」表單，送出時偶爾出現 400，再按一次又成功了。</li>
+</ul>
+<p>工程師打開兩台主機的 log，登入的部分什麼都沒有。</p>
+<p>後來回頭整理才發現，還有一個早就存在、只是沒人把它當成問題的現象：新主機每重新部署一次，所有被分到那台的人都要重新登入。</p>
+<p>以下的系統名稱、帳號、主機路徑都是虛構的示範情境。程式在 Ubuntu 24.04 沙盒以 .NET 8 實際執行；沙盒裡只有一台機器，「兩台主機」是用兩個獨立的檔案系統視角（Linux mount namespace）模擬，負載平衡則用一支 curl 腳本把請求輪流送到兩個 port，下面會說明怎麼對應。</p>
+<h2>示範程式：登入用 cookie，表單用 antiforgery token</h2>
+<p>ASP.NET Core 的登入 cookie 和表單的 antiforgery token，內容都經過加密。負責加密的是框架內建的 Data Protection，金鑰預設由每台主機自己產生、自己保存。這支示範程式保留了「沒有特別設定」的寫法：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 原本的程式（示範用）：員工登入用 cookie、前台預約表單用 antiforgery token，兩者都靠 Data Protection 加解密</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">System.Security.Claims</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.AspNetCore.Antiforgery</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.AspNetCore.Authentication</span><span class="p">;</span>
+<span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.AspNetCore.Authentication.Cookies</span><span class="p">;</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">builder</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">WebApplication</span><span class="p">.</span><span class="n">CreateBuilder</span><span class="p">(</span><span class="n">args</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">hostName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Environment</span><span class="p">.</span><span class="n">GetEnvironmentVariable</span><span class="p">(</span><span class="s">"HOST_NAME"</span><span class="p">)</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="s">"?"</span><span class="p">;</span>
+
+<span class="n">builder</span><span class="p">.</span><span class="n">Services</span><span class="p">.</span><span class="n">AddAuthentication</span><span class="p">(</span><span class="n">CookieAuthenticationDefaults</span><span class="p">.</span><span class="n">AuthenticationScheme</span><span class="p">)</span>
+<span class="w">    </span><span class="p">.</span><span class="n">AddCookie</span><span class="p">(</span><span class="n">o</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">LoginPath</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"/login"</span><span class="p">;</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">ExpireTimeSpan</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromHours</span><span class="p">(</span><span class="mi">8</span><span class="p">);</span><span class="w"> </span><span class="p">});</span>
+<span class="n">builder</span><span class="p">.</span><span class="n">Services</span><span class="p">.</span><span class="n">AddAuthorization</span><span class="p">();</span>
+<span class="n">builder</span><span class="p">.</span><span class="n">Services</span><span class="p">.</span><span class="n">AddAntiforgery</span><span class="p">();</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">app</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">builder</span><span class="p">.</span><span class="n">Build</span><span class="p">();</span>
+<span class="n">app</span><span class="p">.</span><span class="n">UseAuthentication</span><span class="p">();</span>
+<span class="n">app</span><span class="p">.</span><span class="n">UseAuthorization</span><span class="p">();</span>
+
+<span class="n">app</span><span class="p">.</span><span class="n">MapGet</span><span class="p">(</span><span class="s">"/login"</span><span class="p">,</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="p">(</span><span class="n">HttpContext</span><span class="w"> </span><span class="n">ctx</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">user</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">ClaimsIdentity</span><span class="p">(</span><span class="k">new</span><span class="p">[]</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Claim</span><span class="p">(</span><span class="n">ClaimTypes</span><span class="p">.</span><span class="n">Name</span><span class="p">,</span><span class="w"> </span><span class="n">user</span><span class="p">)</span><span class="w"> </span><span class="p">},</span>
+<span class="w">        </span><span class="n">CookieAuthenticationDefaults</span><span class="p">.</span><span class="n">AuthenticationScheme</span><span class="p">);</span>
+<span class="w">    </span><span class="k">await</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">SignInAsync</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">ClaimsPrincipal</span><span class="p">(</span><span class="n">id</span><span class="p">));</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="s">$"[{hostName}] {user} 已登入"</span><span class="p">;</span>
+<span class="p">});</span>
+
+<span class="n">app</span><span class="p">.</span><span class="n">MapGet</span><span class="p">(</span><span class="s">"/orders"</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="n">ClaimsPrincipal</span><span class="w"> </span><span class="n">u</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="s">$"[{hostName}] {u.Identity!.Name} 的訂單列表"</span><span class="p">)</span>
+<span class="w">   </span><span class="p">.</span><span class="n">RequireAuthorization</span><span class="p">();</span>
+
+<span class="c1">// 前台預約表單：不用登入，但送出時要帶 antiforgery token</span>
+<span class="n">app</span><span class="p">.</span><span class="n">MapGet</span><span class="p">(</span><span class="s">"/booking"</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="n">HttpContext</span><span class="w"> </span><span class="n">ctx</span><span class="p">,</span><span class="w"> </span><span class="n">IAntiforgery</span><span class="w"> </span><span class="n">af</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">af</span><span class="p">.</span><span class="n">GetAndStoreTokens</span><span class="p">(</span><span class="n">ctx</span><span class="p">).</span><span class="n">RequestToken</span><span class="p">);</span>
+
+<span class="n">app</span><span class="p">.</span><span class="n">MapPost</span><span class="p">(</span><span class="s">"/booking"</span><span class="p">,</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="p">(</span><span class="n">HttpContext</span><span class="w"> </span><span class="n">ctx</span><span class="p">,</span><span class="w"> </span><span class="n">IAntiforgery</span><span class="w"> </span><span class="n">af</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">af</span><span class="p">.</span><span class="n">ValidateRequestAsync</span><span class="p">(</span><span class="n">ctx</span><span class="p">);</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">AntiforgeryValidationException</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">app</span><span class="p">.</span><span class="n">Logger</span><span class="p">.</span><span class="n">LogWarning</span><span class="p">(</span><span class="s">"[{Host}] 預約表單驗證失敗：{Message} {Inner}"</span><span class="p">,</span>
+<span class="w">            </span><span class="n">hostName</span><span class="p">,</span><span class="w"> </span><span class="n">ex</span><span class="p">.</span><span class="n">Message</span><span class="p">,</span><span class="w"> </span><span class="n">ex</span><span class="p">.</span><span class="n">InnerException</span><span class="o">?.</span><span class="n">Message</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Text</span><span class="p">(</span><span class="s">$"[{hostName}] 表單驗證失敗"</span><span class="p">,</span><span class="w"> </span><span class="n">statusCode</span><span class="p">:</span><span class="w"> </span><span class="mi">400</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Text</span><span class="p">(</span><span class="s">$"[{hostName}] 預約已送出"</span><span class="p">);</span>
+<span class="p">});</span>
+
+<span class="n">app</span><span class="p">.</span><span class="n">Run</span><span class="p">();</span>
+</code></pre></div>
+
+<p>為了方便看，登入用網址參數代替帳號密碼，預約表單的 token 也直接回傳成文字。兩台主機的差別如下：</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>主機 A（舊主機）</th>
+<th>主機 B（新主機的容器）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>部署路徑</td>
+<td><code>/srv/admin</code></td>
+<td><code>/app</code></td>
+</tr>
+<tr>
+<td>執行帳號</td>
+<td>服務帳號 app，家目錄 <code>/home/app</code></td>
+<td>root，家目錄 <code>/root</code></td>
+</tr>
+<tr>
+<td><code>appsettings.json</code></td>
+<td>專案範本預設值</td>
+<td>同左</td>
+</tr>
+</tbody>
+</table>
+<h2>第一步：繞過負載平衡，同一個人輪流打兩台</h2>
+<p>使用者說「有時候會、有時候不會」，最快的確認方法是不要經過負載平衡，自己決定每個請求送到哪一台。下面這支腳本模擬同一個瀏覽器：在 A 登入，接著分別向 A、B 要訂單；另一個瀏覽器在 A 打開預約表單，送出時被分到 B。</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/bin/bash</span>
+<span class="c1"># 模擬負載平衡把同一個人的請求輪流送到 A、B</span>
+<span class="nv">A</span><span class="o">=</span>http://127.0.0.1:5001<span class="p">;</span><span class="w"> </span><span class="nv">B</span><span class="o">=</span>http://127.0.0.1:5002<span class="p">;</span><span class="w"> </span><span class="nv">body</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span>
+s<span class="o">()</span><span class="w"> </span><span class="o">{</span><span class="w"> </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'%-28s'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span>shift<span class="p">;</span><span class="w"> </span>curl<span class="w"> </span>-s<span class="w"> </span>-o<span class="w"> </span><span class="nv">$body</span><span class="w"> </span>-w<span class="w"> </span><span class="s1">'%{http_code}'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$@</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'  %s\n'</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span><span class="nv">$body</span><span class="k">)</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="o">}</span>
+<span class="nv">jar</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span><span class="w">   </span><span class="c1"># 員工 amy 的瀏覽器</span>
+s<span class="w"> </span><span class="s2">"A  GET  /login?user=amy"</span><span class="w"> </span>-b<span class="w"> </span><span class="nv">$jar</span><span class="w"> </span>-c<span class="w"> </span><span class="nv">$jar</span><span class="w"> </span><span class="s2">"</span><span class="nv">$A</span><span class="s2">/login?user=amy"</span>
+s<span class="w"> </span><span class="s2">"A  GET  /orders"</span><span class="w"> </span>-b<span class="w"> </span><span class="nv">$jar</span><span class="w"> </span>-c<span class="w"> </span><span class="nv">$jar</span><span class="w"> </span><span class="s2">"</span><span class="nv">$A</span><span class="s2">/orders"</span>
+s<span class="w"> </span><span class="s2">"B  GET  /orders"</span><span class="w"> </span>-b<span class="w"> </span><span class="nv">$jar</span><span class="w"> </span>-c<span class="w"> </span><span class="nv">$jar</span><span class="w"> </span><span class="s2">"</span><span class="nv">$B</span><span class="s2">/orders"</span>
+<span class="nv">jar2</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="k">)</span><span class="w">  </span><span class="c1"># 顧客的瀏覽器：在 A 打開預約表單，送出時被分到 B</span>
+<span class="nv">tok</span><span class="o">=</span><span class="k">$(</span>curl<span class="w"> </span>-s<span class="w"> </span>-b<span class="w"> </span><span class="nv">$jar2</span><span class="w"> </span>-c<span class="w"> </span><span class="nv">$jar2</span><span class="w"> </span><span class="nv">$A</span>/booking<span class="k">)</span>
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"A  GET  /booking            （取得表單）"</span>
+s<span class="w"> </span><span class="s2">"B  POST /booking"</span><span class="w"> </span>-b<span class="w"> </span><span class="nv">$jar2</span><span class="w"> </span>-c<span class="w"> </span><span class="nv">$jar2</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">"RequestVerificationToken: </span><span class="nv">$tok</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$B</span><span class="s2">/booking"</span>
+s<span class="w"> </span><span class="s2">"A  POST /booking"</span><span class="w"> </span>-b<span class="w"> </span><span class="nv">$jar2</span><span class="w"> </span>-c<span class="w"> </span><span class="nv">$jar2</span><span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">"RequestVerificationToken: </span><span class="nv">$tok</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$A</span><span class="s2">/booking"</span>
+rm<span class="w"> </span>-f<span class="w"> </span><span class="nv">$jar</span><span class="w"> </span><span class="nv">$jar2</span><span class="w"> </span><span class="nv">$body</span>
+</code></pre></div>
+
+<figure><img src="fig-1.png" alt="實際執行結果：在 A 登入、在 A 取得表單，只要下一個請求落在 B 就失敗；兩台主機的金鑰資料夾裡各有一把不同的金鑰" loading="lazy"><figcaption>實際執行結果：在 A 登入、在 A 取得表單，只要下一個請求落在 B 就失敗；兩台主機的金鑰資料夾裡各有一把不同的金鑰</figcaption></figure>
+<p>（「被導回 /login」是補充說明，實際輸出這一欄是空的，因為 302 沒有內容。）</p>
+<p>結果很一致：請求留在同一台就沒事，換到另一台就失敗。使用者說的「有時候」，其實是「這一次剛好被分到哪一台」。</p>
+<h2>第二步：log 為什麼什麼都沒有</h2>
+<p>用專案範本建立的 ASP.NET Core 專案，<code>appsettings.json</code> 長這樣：</p>
+<div class="hl"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"Logging"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"LogLevel"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">      </span><span class="nt">"Default"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Information"</span><span class="p">,</span>
+<span class="w">      </span><span class="nt">"Microsoft.AspNetCore"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Warning"</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">"AllowedHosts"</span><span class="p">:</span><span class="w"> </span><span class="s2">"*"</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>Microsoft.AspNetCore</code> 開頭的記錄只留 Warning 以上，而登入 cookie 解不開時，框架記的是 Information。在 B 上暫時把驗證相關的記錄層級調低（用環境變數，不用改檔案）：</p>
+<div class="hl"><pre><span></span><code>Logging__LogLevel__Microsoft.AspNetCore.Authentication<span class="o">=</span>Information
+</code></pre></div>
+
+<p>再跑一次腳本，B 的 log 多了這兩行：</p>
+<div class="hl"><pre><span></span><code>info: Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationHandler[7]
+      Cookies was not authenticated. Failure message: Unprotect ticket failed
+</code></pre></div>
+
+<p><code>Unprotect ticket failed</code> 的意思是 B 收到了 cookie，但解不開。預約表單那邊，示範程式本來就會自己記 Warning，B 的 log 寫的是：</p>
+<div class="hl"><pre><span></span><code>[B] 預約表單驗證失敗：The required antiforgery cookie ".AspNetCore.Antiforgery.VyLW6ORzMgk" is not present. (null)
+</code></pre></div>
+
+<p>這一行很容易誤會成「瀏覽器沒送 cookie」。實際上瀏覽器有送，只是名稱對不上：分別向兩台要一次表單，看回應的 <code>Set-Cookie</code>：</p>
+<div class="hl"><pre><span></span><code>A：Set-Cookie: .AspNetCore.Antiforgery.djkV-kZHrm4=…
+B：Set-Cookie: .AspNetCore.Antiforgery.VyLW6ORzMgk=…
+</code></pre></div>
+
+<p>cookie 名稱最後那一段，是框架依「應用程式名稱」算出來的，實測會跟著部署路徑和名稱設定改變。兩台的名稱不同，代表框架把 A 和 B 當成兩個不同的應用程式。沒有特別設定時，這個名稱跟部署路徑有關；A 放在 <code>/srv/admin</code>、B 放在 <code>/app</code>，所以不一樣（下面「只共用金鑰還不夠」會實際驗證）。</p>
+<p>所以兩台主機之間有兩個差異：</p>
+<ol>
+<li><strong>金鑰不同。</strong> 每台第一次用到時自己產生一把，存在自己的家目錄底下，<code>ls</code> 看得到兩個不同的檔名。</li>
+<li><strong>應用程式名稱不同。</strong> 就算金鑰一樣，用來加解密的「用途」也會跟著名稱變，一樣解不開。</li>
+</ol>
+<figure><img src="fig-2.svg" alt="示意：在 A 登入拿到的 cookie，被分到 B 時解不開（時序為說明用，不是實際紀錄）" loading="lazy"><figcaption>示意：在 A 登入拿到的 cookie，被分到 B 時解不開（時序為說明用，不是實際紀錄）</figcaption></figure>
+<h2>第三步：新主機每部署一次，全部人都要重新登入</h2>
+<p>金鑰存在家目錄底下，對舊主機 A 沒有影響：服務重啟，家目錄還在，金鑰也還在。新主機 B 是容器，金鑰存在容器裡的 <code>/root/.aspnet</code>，重新部署時容器重建，這個資料夾就跟著消失，框架再產生一把新的。</p>
+<p>實際測一次：在某台登入後重啟它，看同一個 cookie 還能不能用（B 重啟前先刪掉容器裡的金鑰資料夾，模擬容器重建）：</p>
+<div class="hl"><pre><span></span><code>A 重啟前  GET /orders  200
+A 重啟後  GET /orders  200
+B 重啟前  GET /orders  200
+B 重啟後  GET /orders  302
+</code></pre></div>
+
+<p>其實 B 每次啟動時，log 第一行就提醒過了（這是 Warning，範本設定也看得到）：</p>
+<div class="hl"><pre><span></span><code>warn: Microsoft.AspNetCore.DataProtection.Repositories.FileSystemXmlRepository[60]
+      Storing keys in a directory '/root/.aspnet/DataProtection-Keys' that may not be persisted outside of the container. Protected data will be unavailable when container is destroyed. For more information go to https://aka.ms/aspnet/dataprotectionwarning
+</code></pre></div>
+
+<p>這一行在只有一台主機時就存在，只是「部署完大家重新登入」看起來像正常現象，沒人追。</p>
+<h2>修正：金鑰放兩台都讀得到的地方，名稱寫死</h2>
+<p>要讓兩台互相解得開，需要兩件事都一樣：同一份金鑰、同一個應用程式名稱。程式只多了幾行，位置與名稱放在設定裡：</p>
+<div class="hl"><pre><span></span><code><span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.AspNetCore.DataProtection</span><span class="p">;</span>
+
+<span class="c1">// 修正時加上的兩個設定：金鑰放共用位置、固定應用程式名稱</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">keysDir</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">builder</span><span class="p">.</span><span class="n">Configuration</span><span class="p">[</span><span class="s">"DataProtection:KeysDir"</span><span class="p">];</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">appName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">builder</span><span class="p">.</span><span class="n">Configuration</span><span class="p">[</span><span class="s">"DataProtection:AppName"</span><span class="p">];</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">dp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">builder</span><span class="p">.</span><span class="n">Services</span><span class="p">.</span><span class="n">AddDataProtection</span><span class="p">();</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="kt">string</span><span class="p">.</span><span class="n">IsNullOrEmpty</span><span class="p">(</span><span class="n">keysDir</span><span class="p">))</span><span class="w"> </span><span class="n">dp</span><span class="p">.</span><span class="n">PersistKeysToFileSystem</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">DirectoryInfo</span><span class="p">(</span><span class="n">keysDir</span><span class="p">));</span>
+<span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="kt">string</span><span class="p">.</span><span class="n">IsNullOrEmpty</span><span class="p">(</span><span class="n">appName</span><span class="p">))</span><span class="w"> </span><span class="n">dp</span><span class="p">.</span><span class="n">SetApplicationName</span><span class="p">(</span><span class="n">appName</span><span class="p">);</span>
+</code></pre></div>
+
+<p>另外在 <code>app.Build()</code> 之後加一行啟動紀錄，讓之後每次部署都能直接比對兩台：</p>
+<div class="hl"><pre><span></span><code><span class="k">using</span><span class="w"> </span><span class="nn">Microsoft.AspNetCore.DataProtection.KeyManagement</span><span class="p">;</span>
+
+<span class="c1">// 啟動時印一行：這台主機的金鑰放哪裡、有哪幾把（先加密一次，沒有金鑰時框架會在這裡建立）</span>
+<span class="n">app</span><span class="p">.</span><span class="n">Services</span><span class="p">.</span><span class="n">GetRequiredService</span><span class="o">&lt;</span><span class="n">IDataProtectionProvider</span><span class="o">&gt;</span><span class="p">().</span><span class="n">CreateProtector</span><span class="p">(</span><span class="s">"startup-check"</span><span class="p">).</span><span class="n">Protect</span><span class="p">(</span><span class="s">"ping"</span><span class="p">);</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">keys</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">app</span><span class="p">.</span><span class="n">Services</span><span class="p">.</span><span class="n">GetRequiredService</span><span class="o">&lt;</span><span class="n">IKeyManager</span><span class="o">&gt;</span><span class="p">().</span><span class="n">GetAllKeys</span><span class="p">();</span>
+<span class="n">app</span><span class="p">.</span><span class="n">Logger</span><span class="p">.</span><span class="n">LogWarning</span><span class="p">(</span><span class="s">"[{Host}] 金鑰位置 {Dir}，應用程式名稱 {App}，金鑰 {Keys}"</span><span class="p">,</span>
+<span class="w">    </span><span class="n">hostName</span><span class="p">,</span><span class="w"> </span><span class="n">keysDir</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="s">"（框架預設）"</span><span class="p">,</span><span class="w"> </span><span class="n">appName</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="s">"（框架預設）"</span><span class="p">,</span>
+<span class="w">    </span><span class="n">keys</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"（無）"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="kt">string</span><span class="p">.</span><span class="n">Join</span><span class="p">(</span><span class="s">"、"</span><span class="p">,</span><span class="w"> </span><span class="n">keys</span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">k</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">k</span><span class="p">.</span><span class="n">KeyId</span><span class="p">.</span><span class="n">ToString</span><span class="p">()[.</span><span class="mf">.8</span><span class="p">])));</span>
+</code></pre></div>
+
+<p>兩台的環境變數設成：</p>
+<div class="hl"><pre><span></span><code><span class="nv">DataProtection__KeysDir</span><span class="o">=</span>/srv/shared/dp-keys
+<span class="nv">DataProtection__AppName</span><span class="o">=</span>shop-admin
+</code></pre></div>
+
+<p><code>/srv/shared/dp-keys</code> 在實際環境是兩台都掛得到的共用資料夾（例如 NFS），B 的容器用 volume 把它掛進來。示範環境裡兩台本來就在同一台機器上，B 再用 bind mount 模擬 volume。</p>
+<h3>只共用金鑰還不夠</h3>
+<p>先只設 <code>KeysDir</code>、不設 <code>AppName</code>，兩台的啟動紀錄是同一把金鑰：</p>
+<div class="hl"><pre><span></span><code>[A] 金鑰位置 /srv/shared/dp-keys，應用程式名稱 （框架預設），金鑰 18d79221
+[B] 金鑰位置 /srv/shared/dp-keys，應用程式名稱 （框架預設），金鑰 18d79221
+</code></pre></div>
+
+<p>但跑腳本，B 照樣回 302 和 400。改成同一個部署路徑再試一次（兩台都放 <code>/srv/admin</code>），不設名稱也通過了。可見剩下的差異就是部署路徑帶出來的應用程式名稱。兩台主機的部署路徑本來就很難保證永遠一樣（舊主機和容器的慣例就不同），名稱直接寫死比較保險。</p>
+<figure><img src="fig-3.png" alt="實際執行結果：三種設定各跑一次檢查腳本與重啟測試；「B 重建後」是在 B 登入、刪掉容器內金鑰資料夾再重啟，看原本的 cookie 還能不能用" loading="lazy"><figcaption>實際執行結果：三種設定各跑一次檢查腳本與重啟測試；「B 重建後」是在 B 登入、刪掉容器內金鑰資料夾再重啟，看原本的 cookie 還能不能用</figcaption></figure>
+<p>兩項都設好之後，兩台的啟動紀錄與表單 cookie 名稱都一致：</p>
+<div class="hl"><pre><span></span><code>[A] 金鑰位置 /srv/shared/dp-keys，應用程式名稱 shop-admin，金鑰 056d0bf3
+[B] 金鑰位置 /srv/shared/dp-keys，應用程式名稱 shop-admin，金鑰 056d0bf3
+A：Set-Cookie: .AspNetCore.Antiforgery.mzmvxy6rpJQ=…
+B：Set-Cookie: .AspNetCore.Antiforgery.mzmvxy6rpJQ=…
+</code></pre></div>
+
+<h2>上線前要先知道的三件事</h2>
+<p><strong>換上修正版的那一次，所有人要重新登入一次。</strong> 舊的 cookie 是用各台原本的金鑰和名稱加密的。實測在 A 用舊版登入，換成修正版後同一個 cookie 回 302。就算把 A 原本的金鑰檔先複製進共用資料夾，只要名稱改了，舊 cookie 一樣解不開。安排在離峰時間，先跟門市說一聲。</p>
+<p><strong>金鑰檔要當成密碼保管。</strong> 每台建立金鑰時，log 都有一行 Warning：<code>No XML encryptor configured. Key {…} may be persisted to storage in unencrypted form.</code>，打開金鑰檔也看得到 <code>&lt;!-- Warning: the key below is in an unencrypted form. --&gt;</code>。拿到這個檔案的人，可以自己做出能通過驗證的登入 cookie。示範環境裡框架建立的檔案權限是 <code>-rw-------</code>（只有擁有者能讀），共用資料夾也要限制成只有執行程式的帳號能讀寫，不要放進 git、不要跟網站檔案放在一起。框架也提供用憑證把金鑰加密後再存檔的設定（<code>ProtectKeysWithCertificate</code>），本文沒有實際執行。</p>
+<p><strong>金鑰會輪替，舊的不要刪。</strong> 金鑰檔裡寫著到期日，是建立後 90 天（示範中建立於 2026-12-25、到期 2027-03-25）。依框架的設計，快到期時會自動產生新的一把，舊的留著用來解開之前發出的 cookie（本文沒有實際等到輪替）。看到資料夾裡檔案變多，不要手動清掉。</p>
+<p>共用資料夾之外，也可以把金鑰存在 Redis 或資料庫（需要另外安裝對應的套件），本文環境連不到套件來源，沒有實際執行。在負載平衡設定「同一個人固定到同一台」（sticky session）可以讓症狀暫時消失，但 B 重建後要重新登入的問題還在，而且那台一掛，上面的人一樣全部登出，只適合當成修好之前的過渡。</p>
+<h2>整個排查與修正流程</h2>
+<figure><img src="fig-4.svg" alt="多台主機之後登入常掉、表單送出 400 時的處理順序" loading="lazy"><figcaption>多台主機之後登入常掉、表單送出 400 時的處理順序</figcaption></figure>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>「有時候會、有時候不會」，先問有幾台主機。</strong> 繞過負載平衡、自己指定每個請求送到哪一台，偶發問題通常就變成每次都會發生。</li>
+<li><strong>範本的 log 設定會把線索藏起來。</strong> <code>Microsoft.AspNetCore</code> 設成 Warning 時，登入 cookie 解不開不會留下紀錄；排查時暫時用環境變數調低，查完再調回來。</li>
+<li><strong>登入和表單都靠同一套金鑰。</strong> 從一台變兩台，或從主機搬進容器，都要先決定金鑰放哪裡。</li>
+<li><strong>共用金鑰之外，名稱也要一樣。</strong> 沒設定時名稱跟部署路徑有關，路徑不同就算同一把金鑰也解不開。</li>
+<li><strong>啟動時把金鑰位置和金鑰編號印出來。</strong> 之後每次部署、加主機，比對一行字就知道兩台是不是同一套。</li>
+<li><strong>部署後大家要重新登入，不是正常現象。</strong> 那是金鑰沒有保存下來的訊號。</li>
+</ul>
+<p>如果你的系統加了主機、搬進容器之後也開始出現登入常掉、表單送不出去這類「重試就好」的問題，問達工作室可以先繞過負載平衡逐台重現，找出各台設定的差異，再把金鑰保存與部署步驟一起整理好，讓之後加主機時有一份照著做的清單。</p>
+<blockquote>
+<p>本文的示範程式、檢查腳本、重啟測試與三種設定的比對，都在 Ubuntu 24.04 沙盒（.NET SDK 8.0.134）實際執行過，文中的輸出與實際輸出相同；結果圖是把實際輸出重排成圖片，數字未更動，第一張圖的「被導回 /login」為補充說明。「兩台主機」是同一台機器上的兩個程式，各自用獨立的 mount namespace 掛上自己的家目錄，port 分別是 5001 和 5002；「負載平衡」由檢查腳本代替，沒有實際架設；B 的容器以環境變數 <code>DOTNET_RUNNING_IN_CONTAINER=true</code> 模擬，容器重建以刪除容器內的金鑰資料夾模擬，共用資料夾與 volume 以同一台機器上的資料夾和 bind mount 模擬。金鑰編號每次執行都會不同。<code>ProtectKeysWithCertificate</code>、Redis 或資料庫保存金鑰、負載平衡的 sticky session 都沒有在本文環境執行。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
