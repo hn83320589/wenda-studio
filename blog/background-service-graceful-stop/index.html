@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>每次上新版，就有十幾位客人收到兩封出貨簡訊：背景工作要停得下來，做到一半的也要接得回去｜問達工作室</title>
+<meta name="description" content="一支寄出貨簡訊的 BackgroundService，每次部署後客服就接到「怎麼收到兩封」的電話；更早之前則是有一批人完全沒收到、後台一直顯示「處理中」。這篇用示範情境把部署過程實際重現，說明停止訊號送到 .NET 程式之後發生什麼事、為什麼「整批做完才存檔」加上「啟動時全部改回待處理」一定會重複寄，再改成收到停止訊號就收手、一筆一筆存進度、租約到期才重試、帶識別碼請簡訊商擋重複。程式都在沙盒以 .NET 8 實際執行過。">
+<meta property="og:title" content="每次上新版，就有十幾位客人收到兩封出貨簡訊：背景工作要停得下來，做到一半的也要接得回去｜問達工作室">
+<meta property="og:description" content="一支寄出貨簡訊的 BackgroundService，每次部署後客服就接到「怎麼收到兩封」的電話；更早之前則是有一批人完全沒收到、後台一直顯示「處理中」。這篇用示範情境把部署過程實際重現，說明停止訊號送到 .NET 程式之後發生什麼事、為什麼「整批做完才存檔」加上「啟動時全部改回待處理」一定會重複寄，再改成收到停止訊號就收手、一筆一筆存進度、租約到期才重試、帶識別碼請簡訊商擋重複。程式都在沙盒以 .NET 8 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/background-service-graceful-stop/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>每次上新版，就有十幾位客人收到兩封出貨簡訊：背景工作要停得下來，做到一半的也要接得回去</h1>
+<div class="meta"><span>2026-12-26</span><span>開發實作</span></div>
+<p>一間網路商店的出貨流程是這樣：倉庫按下「已出貨」，系統在通知表新增一筆「待寄送」，背景程式每隔幾秒把待寄送的通知拿出來，呼叫簡訊商的 API 寄給客人。</p>
+<p>這套系統跑在容器裡，每次上新版就是 <code>docker stop</code> 舊的、啟動新的。最近客服每逢上版那天都會接到幾通電話：「我怎麼收到兩封一模一樣的出貨簡訊？」簡訊費是按封計算的，重複寄的部分也照收。</p>
+<p>工程師回頭翻紀錄，發現這不是第一次跟部署有關的問題。三個月前出現過相反的狀況：有一批客人完全沒收到簡訊，後台那批通知一直停在「處理中」。當時的處理方式是在程式啟動時加一段「把所有處理中改回待處理」，沒收到的問題確實不見了，接著就變成現在的收到兩封。</p>
+<p>以下的系統名稱、電話、時間都是虛構的示範情境。程式在 Ubuntu 24.04 沙盒以 .NET 8（SDK 8.0.134）實際執行；通知表用一個 JSON 檔代替，簡訊商用一個假的類別代替，<code>docker stop</code> 用一支送訊號的腳本模擬，下面會說明怎麼對應。</p>
+<h2>示範程式：一次拿 20 筆，整批寄完才標記</h2>
+<p>原本的背景程式繼承 <code>BackgroundService</code>，寫法很常見：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 原本的寫法：一次拿 20 筆，整批寄完才標記完成；停止訊號完全沒有用到</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">OldWorker</span><span class="p">(</span><span class="n">JobStore</span><span class="w"> </span><span class="n">store</span><span class="p">,</span><span class="w"> </span><span class="n">SmsProvider</span><span class="w"> </span><span class="n">sms</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">BackgroundService</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">protected</span><span class="w"> </span><span class="k">override</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="n">Task</span><span class="w"> </span><span class="nf">ExecuteAsync</span><span class="p">(</span><span class="n">CancellationToken</span><span class="w"> </span><span class="n">stoppingToken</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">Environment</span><span class="p">.</span><span class="n">GetEnvironmentVariable</span><span class="p">(</span><span class="s">"RESET_ON_START"</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"1"</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">ResetAllProcessing</span><span class="p">();</span><span class="w">          </span><span class="c1">// 後來為了「卡在處理中」加的</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">n</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"啟動時把 {n} 筆處理中改回待處理"</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+
+<span class="w">        </span><span class="k">while</span><span class="w"> </span><span class="p">(</span><span class="k">true</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">batch</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">ClaimBatch</span><span class="p">(</span><span class="mi">20</span><span class="p">);</span>
+<span class="w">            </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">job</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">batch</span><span class="p">)</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">                </span><span class="k">await</span><span class="w"> </span><span class="n">sms</span><span class="p">.</span><span class="n">SendAsync</span><span class="p">(</span><span class="n">job</span><span class="p">,</span><span class="w"> </span><span class="k">null</span><span class="p">,</span><span class="w"> </span><span class="n">CancellationToken</span><span class="p">.</span><span class="n">None</span><span class="p">);</span>
+<span class="w">                </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"#{job.Id} 已送出"</span><span class="p">);</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">batch</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">                </span><span class="n">store</span><span class="p">.</span><span class="n">MarkSent</span><span class="p">(</span><span class="n">batch</span><span class="p">);</span>
+<span class="w">                </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"本批 {batch.Count} 筆標記完成"</span><span class="p">);</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">            </span><span class="k">await</span><span class="w"> </span><span class="n">Task</span><span class="p">.</span><span class="n">Delay</span><span class="p">(</span><span class="mi">2000</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>ClaimBatch</code> 把待寄送的通知取出來、改成「處理中」並存檔；<code>MarkSent</code> 把整批改成「已寄出」再存檔。<code>RESET_ON_START</code> 是為了在同一支程式裡重現「三個月前」和「現在」兩種版本：沒設定時是最早的寫法，設成 1 就是加了啟動時改回待處理之後的寫法。</p>
+<p>假的簡訊商把「真的發給客人」記在 <code>sms-provider.log</code>，代表簡訊商那邊的發送紀錄。每封需要 1.2 秒：0.8 秒處理，送出後還要 0.4 秒回應才傳回來。如果呼叫時帶了識別碼，同一個識別碼送過就不再發：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 假的簡訊商：真的「送出」時寫一行到 sms-provider.log（代表對方已經發給客人）</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">SmsProvider</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">const</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">LogPath</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"sms-provider.log"</span><span class="p">;</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="n">Task</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">SendAsync</span><span class="p">(</span><span class="n">Job</span><span class="w"> </span><span class="n">job</span><span class="p">,</span><span class="w"> </span><span class="kt">string?</span><span class="w"> </span><span class="n">idempotencyKey</span><span class="p">,</span><span class="w"> </span><span class="n">CancellationToken</span><span class="w"> </span><span class="n">ct</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">await</span><span class="w"> </span><span class="n">Task</span><span class="p">.</span><span class="n">Delay</span><span class="p">(</span><span class="mi">800</span><span class="p">,</span><span class="w"> </span><span class="n">ct</span><span class="p">);</span><span class="w">                       </span><span class="c1">// 對方處理中</span>
+<span class="w">        </span><span class="kt">string</span><span class="w"> </span><span class="n">result</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">idempotencyKey</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">Exists</span><span class="p">(</span><span class="n">LogPath</span><span class="p">)</span>
+<span class="w">            </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">File</span><span class="p">.</span><span class="n">ReadLines</span><span class="p">(</span><span class="n">LogPath</span><span class="p">).</span><span class="n">Any</span><span class="p">(</span><span class="n">l</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">l</span><span class="p">.</span><span class="n">Split</span><span class="p">(</span><span class="sc">','</span><span class="p">)[</span><span class="mi">2</span><span class="p">]</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">idempotencyKey</span><span class="p">))</span>
+<span class="w">            </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"duplicate"</span><span class="p">;</span><span class="w">                        </span><span class="c1">// 同一個識別碼已送過：不再發</span>
+<span class="w">        </span><span class="k">else</span>
+<span class="w">            </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"sent"</span><span class="p">;</span>
+<span class="w">        </span><span class="n">File</span><span class="p">.</span><span class="n">AppendAllText</span><span class="p">(</span><span class="n">LogPath</span><span class="p">,</span><span class="w"> </span><span class="s">$"{job.Id},{job.Phone},{idempotencyKey ?? "</span><span class="o">-</span><span class="s">"},{result}\n"</span><span class="p">);</span>
+<span class="w">        </span><span class="k">await</span><span class="w"> </span><span class="n">Task</span><span class="p">.</span><span class="n">Delay</span><span class="p">(</span><span class="mi">400</span><span class="p">,</span><span class="w"> </span><span class="n">ct</span><span class="p">);</span><span class="w">                       </span><span class="c1">// 回應傳回來的時間</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">result</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<h2>第一步：把部署過程照做一遍</h2>
+<p><code>docker stop</code> 的做法是先送 SIGTERM，等一段時間程式還沒結束，就送 SIGKILL 強制結束。依 Docker 文件，Linux 容器預設等 10 秒（<code>docker stop -t</code> 或 compose 的 <code>stop_grace_period</code> 可以調整）。本文環境沒有 Docker，下面這支腳本照同樣的順序送訊號，結束後立刻啟動新的一份，等它把剩下的通知寄完，再對照兩邊的紀錄：</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/bin/bash</span>
+<span class="c1"># 模擬一次部署：啟動 → 送 SIGTERM → 超過寬限時間就 SIGKILL → 重新啟動、把剩下的做完</span>
+<span class="c1"># 用法：MODE=old GRACE=10 ./deploy-sim.sh      （GRACE：平台等幾秒才強制結束）</span>
+<span class="c1">#       MODE=new KILL9_AFTER=12 ./deploy-sim.sh （第 12 封送出後直接 SIGKILL，模擬當機）</span>
+<span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>dirname<span class="w"> </span><span class="s2">"</span><span class="nv">$0</span><span class="s2">"</span><span class="k">)</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span><span class="nv">W</span><span class="o">=</span>./out/notify-worker<span class="p">;</span><span class="w"> </span>now<span class="o">()</span><span class="w"> </span><span class="o">{</span><span class="w"> </span>date<span class="w"> </span>+%s%3N<span class="p">;</span><span class="w"> </span><span class="o">}</span>
+<span class="nv">$W</span><span class="w"> </span>seed
+<span class="nb">export</span><span class="w"> </span><span class="nv">T0</span><span class="o">=</span><span class="k">$(</span>now<span class="k">)</span>
+<span class="nv">$W</span><span class="w"> </span><span class="nv">$MODE</span><span class="w"> </span><span class="p">&amp;</span><span class="w"> </span><span class="nv">pid</span><span class="o">=</span><span class="nv">$!</span>
+<span class="k">if</span><span class="w"> </span><span class="o">[</span><span class="w"> </span>-n<span class="w"> </span><span class="s2">"</span><span class="nv">$KILL9_AFTER</span><span class="s2">"</span><span class="w"> </span><span class="o">]</span><span class="p">;</span><span class="w"> </span><span class="k">then</span>
+<span class="w">  </span><span class="k">until</span><span class="w"> </span><span class="o">[</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span>sms-provider.log<span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="w"> </span><span class="p">|</span><span class="w"> </span>wc<span class="w"> </span>-l<span class="k">)</span><span class="s2">"</span><span class="w"> </span>-ge<span class="w"> </span><span class="s2">"</span><span class="nv">$KILL9_AFTER</span><span class="s2">"</span><span class="w"> </span><span class="o">]</span><span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span>sleep<span class="w"> </span><span class="m">0</span>.02<span class="p">;</span><span class="w"> </span><span class="k">done</span>
+<span class="w">  </span>sleep<span class="w"> </span><span class="m">0</span>.15<span class="p">;</span><span class="w"> </span><span class="nb">kill</span><span class="w"> </span>-KILL<span class="w"> </span><span class="nv">$pid</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"[部署] 第 </span><span class="nv">$KILL9_AFTER</span><span class="s2"> 封送出後 0.15 秒強制結束（模擬當機）"</span>
+<span class="k">else</span>
+<span class="w">  </span>sleep<span class="w"> </span><span class="si">${</span><span class="nv">TERM_AT</span><span class="k">:-</span><span class="nv">5</span><span class="si">}</span><span class="p">;</span><span class="w"> </span><span class="nb">kill</span><span class="w"> </span>-TERM<span class="w"> </span><span class="nv">$pid</span><span class="p">;</span><span class="w"> </span><span class="nv">t</span><span class="o">=</span><span class="k">$(</span>now<span class="k">)</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"[部署] 送出 SIGTERM，平台寬限 </span><span class="nv">$GRACE</span><span class="s2"> 秒"</span>
+<span class="w">  </span><span class="k">for</span><span class="w"> </span>i<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="k">$(</span>seq<span class="w"> </span><span class="k">$((</span><span class="nv">GRACE</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="m">20</span><span class="k">)))</span><span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span><span class="nb">kill</span><span class="w"> </span>-0<span class="w"> </span><span class="nv">$pid</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="k">break</span><span class="p">;</span><span class="w"> </span>sleep<span class="w"> </span><span class="m">0</span>.05<span class="p">;</span><span class="w"> </span><span class="k">done</span>
+<span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="nb">kill</span><span class="w"> </span>-0<span class="w"> </span><span class="nv">$pid</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="p">;</span><span class="w"> </span><span class="k">then</span><span class="w"> </span><span class="nb">kill</span><span class="w"> </span>-KILL<span class="w"> </span><span class="nv">$pid</span><span class="p">;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"[部署] 寬限時間到，送出 SIGKILL"</span><span class="p">;</span><span class="w"> </span><span class="k">fi</span>
+<span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"[部署] 舊程式在 SIGTERM 後 </span><span class="k">$(</span>awk<span class="w"> </span><span class="s2">"BEGIN{printf \"%.1f\", (</span><span class="k">$(</span>now<span class="k">)</span><span class="s2">-</span><span class="nv">$t</span><span class="s2">)/1000}"</span><span class="k">)</span><span class="s2"> 秒結束"</span>
+<span class="k">fi</span>
+<span class="nb">exec</span><span class="w"> </span><span class="m">3</span>&gt;<span class="p">&amp;</span><span class="m">2</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="p">;</span><span class="w"> </span><span class="nb">wait</span><span class="w"> </span><span class="nv">$pid</span><span class="p">;</span><span class="w"> </span><span class="nb">exec</span><span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">3</span><span class="w"> </span><span class="m">3</span>&gt;<span class="p">&amp;</span>-
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"[部署] 重新啟動"</span>
+<span class="nv">$W</span><span class="w"> </span><span class="nv">$MODE</span><span class="w"> </span><span class="p">&amp;</span><span class="w"> </span><span class="nv">pid</span><span class="o">=</span><span class="nv">$!</span>
+<span class="k">for</span><span class="w"> </span>i<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="k">$(</span>seq<span class="w"> </span><span class="si">${</span><span class="nv">MAXWAIT</span><span class="k">:-</span><span class="nv">90</span><span class="si">}</span><span class="k">)</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span>sleep<span class="w"> </span><span class="m">1</span><span class="p">;</span><span class="w"> </span><span class="nv">$W</span><span class="w"> </span>report<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-q<span class="w"> </span><span class="s2">"處理中 0、待處理 0"</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="k">break</span>
+<span class="k">done</span>
+<span class="nb">kill</span><span class="w"> </span>-TERM<span class="w"> </span><span class="nv">$pid</span><span class="p">;</span><span class="w"> </span><span class="nb">wait</span><span class="w"> </span><span class="nv">$pid</span>
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"[部署] 結果"</span><span class="p">;</span><span class="w"> </span><span class="nv">$W</span><span class="w"> </span>report
+</code></pre></div>
+
+<p><code>seed</code> 建立 50 筆待寄送的通知並清空簡訊商紀錄，<code>report</code> 對照通知表與簡訊商紀錄。先跑「現在」的版本：</p>
+<figure><img src="fig-1.png" alt="實際執行結果（節錄）：SIGTERM 之後照樣一封一封寄，10 秒後被強制結束；重啟時 20 筆改回待處理，其中 12 位客人收到第二封" loading="lazy"><figcaption>實際執行結果（節錄）：SIGTERM 之後照樣一封一封寄，10 秒後被強制結束；重啟時 20 筆改回待處理，其中 12 位客人收到第二封</figcaption></figure>
+<p>通知表看起來一切正常：50 筆全部完成。簡訊商那邊卻寄了 62 封，#1 到 #12 的客人各收到兩封。</p>
+<p>再把 <code>RESET_ON_START</code> 拿掉，跑「三個月前」的版本：</p>
+<figure><img src="fig-2.png" alt="實際執行結果（節錄）：同樣的部署，沒有改回待處理時，20 筆永遠停在處理中；其中 7 位客人從頭到尾沒收到" loading="lazy"><figcaption>實際執行結果（節錄）：同樣的部署，沒有改回待處理時，20 筆永遠停在處理中；其中 7 位客人從頭到尾沒收到</figcaption></figure>
+<p>處理中的 20 筆裡，#1 到 #13 其實已經寄出，#14 到 #20 沒寄；從通知表完全分不出來。注意 #13：程式自己的紀錄只寫到 #12，簡訊商那邊卻送出了第 13 封。SIGKILL 剛好落在「對方已經送出、回應還沒傳回來」的那 0.4 秒。</p>
+<p>兩個版本對照起來，問題有三層。</p>
+<h2>原因一：停止訊號送到了，背景程式沒在聽</h2>
+<p>.NET 的 Generic Host 收到 SIGTERM 之後，會依序做幾件事：觸發 <code>ApplicationStopping</code>、取消每個 <code>BackgroundService</code> 的 <code>stoppingToken</code>，然後等 <code>ExecuteAsync</code> 結束，最多等 <code>HostOptions.ShutdownTimeout</code>。上面的輸出第一行把這個值印出來了：.NET 8 沒有特別設定時是 30 秒。</p>
+<figure><img src="fig-3.svg" alt="docker stop 時的順序：程式要等 30 秒，平台只給 10 秒；背景程式沒檢查 stoppingToken，一直寄到被強制結束" loading="lazy"><figcaption>docker stop 時的順序：程式要等 30 秒，平台只給 10 秒；背景程式沒檢查 stoppingToken，一直寄到被強制結束</figcaption></figure>
+<p>舊程式有三個地方都沒用到 <code>stoppingToken</code>：迴圈條件是 <code>while (true)</code>、寄送傳的是 <code>CancellationToken.None</code>、等待用的是 <code>Task.Delay(2000)</code>。取消訊號送到了，沒有任何一行程式在看它。</p>
+<p>如果平台願意等久一點呢？把腳本的寬限改成 90 秒再跑一次（<code>GRACE=90</code>），舊程式在 SIGTERM 之後又寄了 30 秒：先把第一批做完、標記完成，等了 2 秒，又拿了新的一批，寄到第 7 封時 30 秒到了，Host 不再等待、程式直接結束，結果是 7 位客人收到兩封。平台給的時間比較長，只是讓重複的數量變少，問題還在。</p>
+<h2>原因二：進度留在記憶體裡，整批做完才存</h2>
+<p>舊程式的進度只有兩個存檔點：拿到一批時（全部改成處理中）、整批寄完時（全部改成已寄出）。中間不管寄了幾封，通知表都看不出來。只要程式在一批的中間結束，不管是部署、主機重開機還是記憶體不足被系統砍掉，這一批的狀態都是錯的。</p>
+<h2>原因三：「啟動時全部改回待處理」把兩種情況混在一起</h2>
+<p>處理中的 20 筆，其實是兩種情況：已經寄出但還沒標記的，和根本還沒寄的。最早的版本兩種都不處理，所以沒寄的客人永遠收不到；後來的修法兩種都重寄，所以已寄的客人收到兩封。</p>
+<p>只靠自己的通知表，分不出這兩種，而且就算每寄一封就存一次，也一定還有一段空窗：#13 那 0.4 秒就是例子，對方已經送出，自己還沒收到回應。要把這段空窗補起來，得請對方幫忙判斷重複。</p>
+<h2>修正：收手、逐筆存進度、租約到期才重試、帶識別碼</h2>
+<p>修正後的背景程式：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 修正後：一次處理一筆、每筆完成就存檔；收到停止訊號後不再拿新工作，手上這筆做完才結束</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">NewWorker</span><span class="p">(</span><span class="n">JobStore</span><span class="w"> </span><span class="n">store</span><span class="p">,</span><span class="w"> </span><span class="n">SmsProvider</span><span class="w"> </span><span class="n">sms</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">BackgroundService</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">static</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">TimeSpan</span><span class="w"> </span><span class="n">SendTimeout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">5</span><span class="p">);</span><span class="w">   </span><span class="c1">// 單筆上限，要比 ShutdownTimeout 短</span>
+<span class="w">    </span><span class="k">static</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">TimeSpan</span><span class="w"> </span><span class="n">Lease</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">10</span><span class="p">);</span><span class="w">        </span><span class="c1">// 處理中超過這個時間，視為上一個程式已中斷</span>
+<span class="w">    </span><span class="k">readonly</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="n">_useKey</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Environment</span><span class="p">.</span><span class="n">GetEnvironmentVariable</span><span class="p">(</span><span class="s">"IDEMPOTENCY"</span><span class="p">)</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="s">"0"</span><span class="p">;</span>
+
+<span class="w">    </span><span class="k">protected</span><span class="w"> </span><span class="k">override</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="n">Task</span><span class="w"> </span><span class="nf">ExecuteAsync</span><span class="p">(</span><span class="n">CancellationToken</span><span class="w"> </span><span class="n">stoppingToken</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">while</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">stoppingToken</span><span class="p">.</span><span class="n">IsCancellationRequested</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">j</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">RequeueExpired</span><span class="p">(</span><span class="n">Lease</span><span class="p">))</span>
+<span class="w">                </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"#{j.Id} 處理中超過 {Lease.TotalSeconds} 秒，改回待處理（將是第 {j.Attempts + 1} 次）"</span><span class="p">);</span>
+
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">job</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">ClaimBatch</span><span class="p">(</span><span class="mi">1</span><span class="p">).</span><span class="n">FirstOrDefault</span><span class="p">();</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">job</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="k">null</span><span class="p">)</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">                </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">Task</span><span class="p">.</span><span class="n">Delay</span><span class="p">(</span><span class="mi">2000</span><span class="p">,</span><span class="w"> </span><span class="n">stoppingToken</span><span class="p">);</span><span class="w"> </span><span class="p">}</span>
+<span class="w">                </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">OperationCanceledException</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">break</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">                </span><span class="k">continue</span><span class="p">;</span>
+<span class="w">            </span><span class="p">}</span>
+
+<span class="w">            </span><span class="c1">// 手上這筆不跟著停止訊號取消：寄到一半中斷，反而不知道對方到底送出了沒有</span>
+<span class="w">            </span><span class="k">using</span><span class="w"> </span><span class="nn">var</span><span class="w"> </span><span class="n">timeout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Environment</span><span class="p">.</span><span class="n">GetEnvironmentVariable</span><span class="p">(</span><span class="s">"LINK_STOP"</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"1"</span>
+<span class="w">                </span><span class="o">?</span><span class="w"> </span><span class="n">CancellationTokenSource</span><span class="p">.</span><span class="n">CreateLinkedTokenSource</span><span class="p">(</span><span class="n">stoppingToken</span><span class="p">)</span><span class="w">   </span><span class="c1">// 對照組：跟著停止訊號取消</span>
+<span class="w">                </span><span class="p">:</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">CancellationTokenSource</span><span class="p">();</span>
+<span class="w">            </span><span class="n">timeout</span><span class="p">.</span><span class="n">CancelAfter</span><span class="p">(</span><span class="n">SendTimeout</span><span class="p">);</span>
+<span class="w">            </span><span class="k">try</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">                </span><span class="kt">var</span><span class="w"> </span><span class="n">key</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">_useKey</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">$"ship-notice-{job.Id}"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="k">null</span><span class="p">;</span>
+<span class="w">                </span><span class="kt">var</span><span class="w"> </span><span class="n">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">sms</span><span class="p">.</span><span class="n">SendAsync</span><span class="p">(</span><span class="n">job</span><span class="p">,</span><span class="w"> </span><span class="n">key</span><span class="p">,</span><span class="w"> </span><span class="n">timeout</span><span class="p">.</span><span class="n">Token</span><span class="p">);</span>
+<span class="w">                </span><span class="n">store</span><span class="p">.</span><span class="n">MarkSent</span><span class="p">([</span><span class="n">job</span><span class="p">]);</span>
+<span class="w">                </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="n">result</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"sent"</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">$"#{job.Id} 已送出"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">$"#{job.Id} 簡訊商回覆已送過，直接標記完成"</span><span class="p">);</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">            </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">OperationCanceledException</span><span class="p">)</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">                </span><span class="c1">// 逾時（或對照組被停止訊號取消）：不確定對方有沒有送出，保持處理中，租約到期後用同一個識別碼重送</span>
+<span class="w">                </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"#{job.Id} 沒等到簡訊商回應，保留處理中等待重試"</span><span class="p">);</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"已停止：待處理 {store.Count("</span><span class="n">pending</span><span class="s">")} 筆、處理中 {store.Count("</span><span class="n">processing</span><span class="s">")} 筆"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>IDEMPOTENCY</code> 和 <code>LINK_STOP</code> 兩個環境變數只是為了下面的對照實驗，正式程式不需要。另外在 <code>Program.cs</code> 把停止時的等待時間縮短：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 停止時最多等 8 秒：要比平台強制結束的時間（docker stop 預設 10 秒）短</span>
+<span class="n">builder</span><span class="p">.</span><span class="n">Services</span><span class="p">.</span><span class="n">Configure</span><span class="o">&lt;</span><span class="n">HostOptions</span><span class="o">&gt;</span><span class="p">(</span><span class="n">o</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">ShutdownTimeout</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">8</span><span class="p">));</span>
+</code></pre></div>
+
+<p>改了五件事：</p>
+<ol>
+<li><strong><code>stoppingToken</code> 用在「要不要拿下一筆」和「閒置等待」。</strong> 迴圈條件檢查它，<code>Task.Delay</code> 帶著它。收到停止訊號後不再拿新工作，閒置中的等待也會立刻結束。</li>
+<li><strong>手上這筆用自己的逾時，不跟著停止訊號取消。</strong> 寄送有 5 秒上限，但不因為部署就中途放棄。理由在下一節的對照實驗。</li>
+<li><strong>一筆一筆存進度。</strong> 拿一筆、改處理中、寄、改已寄出，每一步都存檔。中斷時最多只有一筆的狀態不確定。</li>
+<li><strong>處理中超過租約時間（10 秒）才改回待處理，並保留嘗試次數。</strong> 租約要比單筆逾時（5 秒）長，才不會把「還在寄、只是比較慢」的那筆誤判成中斷。這支示範程式只跑一份；如果同時跑好幾份，「拿一筆並改成處理中」要用資料庫的條件式更新，避免兩份拿到同一筆，做法可以參考<a href="https://hn83320589.github.io/wenda-studio/blog/prevent-overselling/">兩個人同時買最後一件的那篇</a>。</li>
+<li><strong>寄送時帶識別碼。</strong> 同一則通知不管重試幾次，都用同一個識別碼（<code>ship-notice-12</code>），由簡訊商判斷是不是送過。這和<a href="https://hn83320589.github.io/wenda-studio/blog/idempotency-key-double-submit/">結帳的冪等鍵</a>是同一個想法。前提是簡訊商的 API 有提供這類功能，要先查對方的文件；沒有的話，只能把空窗縮到最小，並在重試的那筆記下來讓人確認。</li>
+</ol>
+<p>ShutdownTimeout 設成 8 秒，比平台的 10 秒短，而單筆逾時 5 秒又比 8 秒短：手上這筆最慢 5 秒內一定結束，程式在平台動手之前就能自己收尾。如果某些工作一筆就要很久，方向相反：把平台的寬限時間調長（<code>docker stop -t</code>、compose 的 <code>stop_grace_period</code>），再讓 ShutdownTimeout 跟著調整。</p>
+<h2>結果：部署 1.2 秒結束，當機也只寄一次</h2>
+<p>同一支腳本換成修正後的版本，分別跑「正常部署」和「第 12 封送出後 0.15 秒直接 SIGKILL（模擬當機）」：</p>
+<figure><img src="fig-4.png" alt="實際執行結果（節錄）：左邊是正常部署，收到停止訊號後把 #5 寄完就結束；右邊是當機，#12 租約到期後重送，簡訊商以識別碼判斷已送過" loading="lazy"><figcaption>實際執行結果（節錄）：左邊是正常部署，收到停止訊號後把 #5 寄完就結束；右邊是當機，#12 租約到期後重送，簡訊商以識別碼判斷已送過</figcaption></figure>
+<p>當機那一次，#12 在簡訊商那邊已經送出，通知表還是處理中。重啟後程式先處理其他通知，#12 等租約到期才重送，帶的是同一個識別碼，簡訊商回覆送過了，客人只收到一封。順序因此和原本不同（#13 比 #12 先寄），如果業務上要求嚴格照順序，要另外設計。</p>
+<h2>對照：手上這筆要不要跟著停止訊號取消</h2>
+<p>直覺的修法是「把 <code>stoppingToken</code> 傳到每一個地方」，包括寄送本身。把 <code>LINK_STOP=1</code> 打開（寄送的逾時連結 <code>stoppingToken</code>），拿掉識別碼，SIGTERM 安排在第 5 封送出後、回應傳回前（<code>TERM_AT=5.9</code>）：</p>
+<ul>
+<li>程式在 SIGTERM 後 0.1 秒就結束，看起來更快。</li>
+<li>但 #5 被取消時，簡訊商其實已經送出了。通知表留下一筆處理中，租約到期後重送，#5 的客人收到兩封（簡訊商共送出 51 封）。</li>
+</ul>
+<p>中途取消只是把「做到一半」從程式裡搬到對方那邊。比較穩的做法是停止訊號只用來「不再拿新的」，手上這筆交給自己的逾時決定。</p>
+<p>把幾次實際執行的結果排在一起：</p>
+<figure><img src="fig-5.png" alt="七次實際執行的結果：同一份 50 筆通知、同一支模擬部署腳本" loading="lazy"><figcaption>七次實際執行的結果：同一份 50 筆通知、同一支模擬部署腳本</figcaption></figure>
+<p>正常部署時，前四項修正就夠了；識別碼負責的是部署以外的中斷：當機、記憶體不足、主機重開機。這些情況不會先送 SIGTERM，程式再怎麼寫都收不了尾。</p>
+<h2>修正後的流程</h2>
+<figure><img src="fig-6.svg" alt="修正後每一筆通知的處理順序：停止訊號只決定「要不要拿下一筆」" loading="lazy"><figcaption>修正後每一筆通知的處理順序：停止訊號只決定「要不要拿下一筆」</figcaption></figure>
+<h2>容器裡還要確認的一件事</h2>
+<p>上面的修正有一個前提：SIGTERM 真的送得到 .NET 程式。Docker 文件提到，Dockerfile 的 <code>CMD</code>、<code>ENTRYPOINT</code> 如果用字串形式（<code>CMD dotnet App.dll</code>），程式會由 shell 啟動，訊號可能送不到程式本身，結果就是每次都等滿寬限時間被 SIGKILL；要改用 JSON 陣列形式（<code>CMD ["dotnet", "App.dll"]</code>）。本文環境沒有 Docker，這一點沒有實際驗證。最簡單的確認方式是看部署紀錄：如果 <code>docker stop</code> 每次都剛好花 10 秒，訊號多半沒送到，或程式沒在聽。</p>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>部署後才出現的重複或遺漏，先看停止時發生什麼事。</strong> 把「送 SIGTERM、等幾秒、SIGKILL、重啟」照做一遍，再拿自己的紀錄和對方的紀錄對照。</li>
+<li><strong><code>stoppingToken</code> 要有人看。</strong> <code>while (true)</code>、沒帶 token 的 <code>Task.Delay</code>，會讓程式等到被強制結束。</li>
+<li><strong>停止訊號用來「不再拿新的」，手上這筆交給自己的逾時。</strong> 中途取消外部呼叫，只會讓「對方到底做了沒」變成未知。</li>
+<li><strong>三個時間要排好：單筆逾時 &lt; ShutdownTimeout &lt; 平台寬限。</strong> .NET 8 的 ShutdownTimeout 預設 30 秒，Docker 預設 10 秒，兩個預設值放在一起就是反的。</li>
+<li><strong>進度一筆一筆存，處理中要有租約。</strong> 「啟動時全部改回待處理」分不出已寄和未寄。</li>
+<li><strong>最後那段空窗要靠對方擋。</strong> 對外的呼叫帶固定的識別碼，先確認對方的 API 支不支援。</li>
+</ul>
+<p>如果你的系統也有一到部署、重開機就重複寄信、重複扣款，或有資料永遠停在「處理中」的狀況，問達工作室可以先把停止和重啟的過程重現出來，對照兩邊的紀錄找出是哪一段空窗，再把背景程式改成停得下來、接得回去。</p>
+<blockquote>
+<p>本文的示範程式與七次模擬部署都在 Ubuntu 24.04 沙盒（.NET SDK 8.0.134）實際執行過，文中的程式碼與執行時相同，輸出為實際輸出的節錄，數字未更動；「…略」與部署腳本中 bash 的 Killed 訊息為整理時刪去。通知表以 JSON 檔代替資料表，簡訊商是假的類別（固定 1.2 秒），<code>docker stop</code> 由腳本送 SIGTERM／SIGKILL 模擬，當機以 SIGKILL 模擬；每次執行的時間點會有些微差異，例如「原本＋啟動時全部改回」另一次執行是 13 位收到兩封。Docker 的預設寬限 10 秒與 <code>CMD</code> 寫法的說明取自 Docker 官方文件，沒有在本文環境執行；同時執行多份背景程式時的條件式更新也沒有在本文執行。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
