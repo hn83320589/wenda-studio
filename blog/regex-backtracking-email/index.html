@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>客人 Email 少打一個 @、連按四次送出，主機兩個核心就滿載 20 秒：舊系統裡的 Email 正則表達式回溯爆炸｜問達工作室</title>
+<meta name="description" content="一個課程報名網站每隔幾天就有半分鐘全站變慢、CPU 衝到滿，過一下又自己好了。這篇用示範情境重現：客人把 Email 少打一個 @，接手時就在的驗證用了一個有巢狀量詞的正則表達式，29 個字要算 13 秒，連按四次就占滿兩個核心，連帶讓其他人的請求排隊。文中說明怎麼從存取紀錄找到共同點、怎麼用一支小程式掃出系統裡所有會爆的 pattern、四種修法各自擋得住什麼，以及改寫前後怎麼確認判斷結果完全一樣。程式都在沙盒以 .NET 8 實際執行過。">
+<meta property="og:title" content="客人 Email 少打一個 @、連按四次送出，主機兩個核心就滿載 20 秒：舊系統裡的 Email 正則表達式回溯爆炸｜問達工作室">
+<meta property="og:description" content="一個課程報名網站每隔幾天就有半分鐘全站變慢、CPU 衝到滿，過一下又自己好了。這篇用示範情境重現：客人把 Email 少打一個 @，接手時就在的驗證用了一個有巢狀量詞的正則表達式，29 個字要算 13 秒，連按四次就占滿兩個核心，連帶讓其他人的請求排隊。文中說明怎麼從存取紀錄找到共同點、怎麼用一支小程式掃出系統裡所有會爆的 pattern、四種修法各自擋得住什麼，以及改寫前後怎麼確認判斷結果完全一樣。程式都在沙盒以 .NET 8 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/regex-backtracking-email/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>客人 Email 少打一個 @、連按四次送出，主機兩個核心就滿載 20 秒：舊系統裡的 Email 正則表達式回溯爆炸</h1>
+<div class="meta"><span>2026-12-27</span><span>接手舊系統</span></div>
+<p>一個課程報名網站，客服陸續接到這種回報：「剛剛網站整個很慢，課程列表轉了好幾秒才出來」，可是再問一次，又說現在正常了。主機監控看得到那段時間 CPU 衝到 100%，持續半分鐘左右，然後自己降下來。大約每隔幾天發生一次，時間不固定。</p>
+<p>接手的工程師一開始的想法是主機太小，主機商的建議也是升級方案。不過平常 CPU 只有個位數，尖峰時段也沒有比較慢，「偶爾滿載半分鐘」不太像是流量造成的。</p>
+<p>以下的系統名稱、Email、時間都是虛構的示範情境。程式在 Ubuntu 24.04 沙盒（2 個 CPU 核心）以 .NET 8（SDK 8.0.134）實際執行；網站用 .NET 內建的 <code>HttpListener</code> 寫成一個最小的報名網站代替，使用者的操作用 <code>curl</code> 模擬，下面會說明怎麼對應。</p>
+<h2>示範網站：接手時就在的驗證工具</h2>
+<p>報名網站有兩個網址：<code>GET /courses</code> 列出課程，<code>POST /signup</code> 送出報名。送出時會先檢查 Email 格式，用的是系統裡一支共用的驗證工具：</p>
+<div class="hl"><pre><span></span><code><span class="k">using</span><span class="w"> </span><span class="nn">System.Text.RegularExpressions</span><span class="p">;</span>
+
+<span class="c1">// 接手時就在的驗證工具（示範用，pattern 為本文虛構情境的寫法）</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">InputCheck</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="nf">IsEmail</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">s</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">        </span><span class="n">Regex</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">,</span><span class="w"> </span><span class="s">@"^([a-zA-Z0-9]+[._-]?)*[a-zA-Z0-9]+@([a-zA-Z0-9]+[.-]?)*[a-zA-Z0-9]+\.[a-zA-Z]{2,}$"</span><span class="p">);</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="nf">IsMobile</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">s</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Regex</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">,</span><span class="w"> </span><span class="s">@"^09\d{8}$"</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>網站每處理完一個請求，就寫一行紀錄：時間、方法、路徑、狀態碼、耗時，以及這個請求是在第幾秒開始處理的。處理請求的部分節錄如下：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 節錄：每個請求丟到執行緒集區處理，結束時寫一行紀錄</span>
+<span class="k">while</span><span class="w"> </span><span class="p">(</span><span class="k">true</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">ctx</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">listener</span><span class="p">.</span><span class="n">GetContextAsync</span><span class="p">();</span>
+<span class="w">    </span><span class="n">_</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Task</span><span class="p">.</span><span class="n">Run</span><span class="p">(()</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">Handle</span><span class="p">(</span><span class="n">ctx</span><span class="p">));</span>
+<span class="p">}</span>
+
+<span class="k">void</span><span class="w"> </span><span class="nf">Handle</span><span class="p">(</span><span class="n">HttpListenerContext</span><span class="w"> </span><span class="n">ctx</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">sw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Stopwatch</span><span class="p">.</span><span class="n">StartNew</span><span class="p">();</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">start</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">t0</span><span class="p">.</span><span class="n">Elapsed</span><span class="p">.</span><span class="n">TotalSeconds</span><span class="p">;</span>
+<span class="w">    </span><span class="c1">// …（/courses 直接回傳課程；/signup 讀出 email 欄位，呼叫 InputCheck.IsEmail，不合格回 400）</span>
+<span class="w">    </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"[{t0.Elapsed.TotalSeconds,5:F1}s] {ctx.Request.HttpMethod,-4} {path,-9} {status} {sw.ElapsedMilliseconds,6} ms  (開始於 {start:F1}s)"</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<h2>第一步：把「慢的那半分鐘」重現出來</h2>
+<p>客服回報的時段裡，報名表單都有人在送出，所以先假設跟報名有關。下面這支腳本模擬兩件事同時發生：有人每 0.5 秒看一次課程列表（代表其他使用者），第 3 秒有一位客人報名，Email 少打了 @，畫面一直沒反應，他就連按了 4 次送出。腳本同時每 2 秒記錄一次網站程式用掉多少 CPU：</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/bin/bash</span>
+<span class="c1"># 模擬：其他人每 0.5 秒看一次課程列表；第 3 秒有一位客人 Email 少打 @，連按 4 次送出</span>
+<span class="c1"># 用法：./load-sim.sh            （原本的驗證）</span>
+<span class="c1">#       FIXED=1 ./load-sim.sh    （修正後的驗證）</span>
+<span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>dirname<span class="w"> </span><span class="s2">"</span><span class="nv">$0</span><span class="s2">"</span><span class="k">)</span><span class="s2">"</span><span class="p">;</span><span class="w"> </span>rm<span class="w"> </span>-f<span class="w"> </span>courses.lat<span class="w"> </span>cpu.log
+<span class="nv">EMAIL</span><span class="o">=</span><span class="s2">"chenyutingtaipei1988gmail.com"</span>
+<span class="nv">FIXED</span><span class="o">=</span><span class="nv">$FIXED</span><span class="w"> </span>./SignupSite/out/SignupSite<span class="w"> </span>&gt;<span class="w"> </span>site.log<span class="w"> </span><span class="p">&amp;</span><span class="w"> </span><span class="nv">pid</span><span class="o">=</span><span class="nv">$!</span>
+sleep<span class="w"> </span><span class="m">1</span>
+<span class="o">(</span><span class="w"> </span><span class="nv">hz</span><span class="o">=</span><span class="k">$(</span>getconf<span class="w"> </span>CLK_TCK<span class="k">)</span><span class="p">;</span><span class="w"> </span><span class="nv">prev</span><span class="o">=</span><span class="m">0</span>
+<span class="w">  </span><span class="k">while</span><span class="w"> </span><span class="nb">kill</span><span class="w"> </span>-0<span class="w"> </span><span class="nv">$pid</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">    </span><span class="nv">cur</span><span class="o">=</span><span class="k">$(</span>awk<span class="w"> </span><span class="s1">'{print $14+$15}'</span><span class="w"> </span>/proc/<span class="nv">$pid</span>/stat<span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="k">)</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="k">break</span>
+<span class="w">    </span><span class="o">[</span><span class="w"> </span><span class="nv">$prev</span><span class="w"> </span>-gt<span class="w"> </span><span class="m">0</span><span class="w"> </span><span class="o">]</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">echo</span><span class="w"> </span><span class="k">$((</span><span class="w"> </span><span class="o">(</span><span class="nv">cur</span><span class="o">-</span><span class="nv">prev</span><span class="o">)*</span><span class="m">100</span><span class="o">/</span><span class="nv">hz</span><span class="o">/</span><span class="m">2</span><span class="w"> </span><span class="k">))</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>cpu.log
+<span class="w">    </span><span class="nv">prev</span><span class="o">=</span><span class="nv">$cur</span><span class="p">;</span><span class="w"> </span>sleep<span class="w"> </span><span class="m">2</span>
+<span class="w">  </span><span class="k">done</span><span class="w"> </span><span class="o">)</span><span class="w"> </span><span class="p">&amp;</span><span class="w"> </span><span class="nv">tpid</span><span class="o">=</span><span class="nv">$!</span>
+<span class="o">(</span><span class="w"> </span><span class="k">for</span><span class="w"> </span>i<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="k">$(</span>seq<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="si">${</span><span class="nv">ROUNDS</span><span class="k">:-</span><span class="nv">90</span><span class="si">}</span><span class="k">)</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">    </span>curl<span class="w"> </span>-s<span class="w"> </span>-o<span class="w"> </span>/dev/null<span class="w"> </span>-w<span class="w"> </span><span class="s2">"%{time_total}\n"</span><span class="w"> </span>http://localhost:5080/courses<span class="w"> </span>&gt;&gt;<span class="w"> </span>courses.lat
+<span class="w">    </span>sleep<span class="w"> </span><span class="m">0</span>.5
+<span class="w">  </span><span class="k">done</span><span class="w"> </span><span class="o">)</span><span class="w"> </span><span class="p">&amp;</span><span class="w"> </span><span class="nv">lpid</span><span class="o">=</span><span class="nv">$!</span>
+sleep<span class="w"> </span><span class="m">3</span>
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"[模擬] 客人送出 email=</span><span class="nv">$EMAIL</span><span class="s2">，連按 4 次"</span>
+<span class="k">for</span><span class="w"> </span>i<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="m">3</span><span class="w"> </span><span class="m">4</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span>curl<span class="w"> </span>-s<span class="w"> </span>-o<span class="w"> </span>/dev/null<span class="w"> </span>-w<span class="w"> </span><span class="s2">"[模擬] 第 </span><span class="nv">$i</span><span class="s2"> 次送出：%{http_code}，等了 %{time_total} 秒\n"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">       </span>-d<span class="w"> </span><span class="s2">"email=</span><span class="nv">$EMAIL</span><span class="s2">"</span><span class="w"> </span>http://localhost:5080/signup<span class="w"> </span><span class="p">&amp;</span>
+<span class="w">  </span>sleep<span class="w"> </span><span class="m">0</span>.3
+<span class="k">done</span>
+<span class="nb">wait</span><span class="w"> </span>%3<span class="w"> </span>%4<span class="w"> </span>%5<span class="w"> </span>%6<span class="w"> </span><span class="m">2</span>&gt;/dev/null
+<span class="nb">wait</span><span class="w"> </span><span class="nv">$lpid</span>
+<span class="nb">kill</span><span class="w"> </span><span class="nv">$tpid</span><span class="w"> </span><span class="nv">$pid</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null<span class="p">;</span><span class="w"> </span><span class="nb">wait</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"[結果] 課程列表請求 </span><span class="k">$(</span>wc<span class="w"> </span>-l<span class="w"> </span>&lt;<span class="w"> </span>courses.lat<span class="k">)</span><span class="s2"> 次，回應時間："</span>
+sort<span class="w"> </span>-n<span class="w"> </span>courses.lat<span class="w"> </span><span class="p">|</span><span class="w"> </span>awk<span class="w"> </span><span class="s1">'{a[NR]=$1} END {printf "  中位數 %.3f 秒、最慢 %.3f 秒、超過 1 秒的 %d 次\n", a[int((NR+1)/2)], a[NR], c} $1&gt;1 {c++}'</span>
+<span class="nb">echo</span><span class="w"> </span><span class="s2">"[結果] 站台程式 CPU 使用率（每 2 秒取樣，200% = 2 核心全滿）："</span><span class="p">;</span><span class="w"> </span>sed<span class="w"> </span><span class="s1">'s/$/%/'</span><span class="w"> </span>cpu.log<span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span><span class="s1">'\n'</span><span class="w"> </span><span class="s1">' '</span><span class="p">;</span><span class="w"> </span><span class="nb">echo</span>
+</code></pre></div>
+
+<figure><img src="fig-1.png" alt="實際執行結果：客人每次送出都等了 16～23 秒才看到「格式不正確」，這段時間兩個核心全滿" loading="lazy"><figcaption>實際執行結果：客人每次送出都等了 16～23 秒才看到「格式不正確」，這段時間兩個核心全滿</figcaption></figure>
+<p>一位客人、一個打錯的 Email，就讓兩個核心滿載超過 20 秒。客人自己最久等了 23 秒多才看到「Email 格式不正確」，其他人看課程列表，最慢的一次等了 6.5 秒。這跟客服描述的「偶爾整個很慢，過一下就好」對得上。</p>
+<h2>第二步：存取紀錄裡，慢的請求有什麼共同點</h2>
+<p>實際的系統裡沒有這支模擬腳本，能看的是網站的紀錄。把那段時間的紀錄拿出來看：</p>
+<figure><img src="fig-2.png" alt="網站自己的紀錄（節錄）：慢的四筆都是 POST /signup、都回 400；第 3、4 次晚了 2～5 秒才開始處理；課程列表在紀錄裡都是 0～1 ms" loading="lazy"><figcaption>網站自己的紀錄（節錄）：慢的四筆都是 POST /signup、都回 400；第 3、4 次晚了 2～5 秒才開始處理；課程列表在紀錄裡都是 0～1 ms</figcaption></figure>
+<p>這份紀錄有三個線索：</p>
+<ol>
+<li><strong>慢的請求全部是 <code>POST /signup</code>，而且全部回 400。</strong> 每一筆都要 16～23 秒，同一段時間的課程列表在紀錄裡是 0～1 ms；回 400 代表程式判斷「格式不正確」，所以最可疑的是判斷格式的那一段，也就是驗證。</li>
+<li><strong>第 3、4 次送出，晚了 2～5 秒才開始處理。</strong> 對照腳本，這兩次是在 4.6 秒、4.9 秒送出的，紀錄卻寫「開始於 6.5s」「開始於 9.5s」。</li>
+<li><strong>課程列表在紀錄裡都是 0～1 ms，用戶端卻等過 6.5 秒。</strong> 在 7.0 秒左右送出的那一次，13.5 秒才開始處理。</li>
+</ol>
+<p>第 2、3 點是同一件事：請求在排隊。這台主機有 2 個核心，.NET 執行緒集區的最小工作執行緒數也是 2（本文環境用 <code>ThreadPool.GetMinThreads</code> 查到的值）。依 .NET 文件，執行緒數量在最小值以內會隨需要立即建立，超過之後集區可能先等現有的工作做完，不一定馬上加開。前兩次送出把這 2 條都卡在驗證裡，後面進來的請求只能排隊；從這次的紀錄看，大約每隔 2～4 秒才多一條可以用。</p>
+<figure><img src="fig-3.svg" alt="兩條執行緒都卡在 Email 驗證時，後面的請求只能排隊；紀錄裡的耗時從開始處理才算，排隊的時間看不到" loading="lazy"><figcaption>兩條執行緒都卡在 Email 驗證時，後面的請求只能排隊；紀錄裡的耗時從開始處理才算，排隊的時間看不到</figcaption></figure>
+<p>這也說明了為什麼只看紀錄裡「耗時最久的請求」容易漏掉線索：被拖慢的課程列表在紀錄裡永遠是 0 ms。要找兇手，看的是同一段時間裡「自己就很慢」的請求，這裡就是那四筆報名。</p>
+<h2>第三步：把驗證拿出來單獨量</h2>
+<p>懷疑是驗證，就把 <code>IsEmail</code> 拿出來，用越來越長、沒有 @ 的英數字串測，看時間怎麼變：</p>
+<div class="hl"><pre><span></span><code><span class="k">static</span><span class="w"> </span><span class="k">void</span><span class="w"> </span><span class="nf">Grow</span><span class="p">()</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">re</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="s">@"^([a-zA-Z0-9]+[._-]?)*[a-zA-Z0-9]+@([a-zA-Z0-9]+[.-]?)*[a-zA-Z0-9]+\.[a-zA-Z]{2,}$"</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">double</span><span class="w"> </span><span class="n">prev</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">18</span><span class="p">;</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">28</span><span class="p">;</span><span class="w"> </span><span class="n">n</span><span class="o">++</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">input</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">string</span><span class="p">(</span><span class="sc">'a'</span><span class="p">,</span><span class="w"> </span><span class="n">n</span><span class="p">);</span><span class="w">                  </span><span class="c1">// 沒有 @ 的英數字串</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">sw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Stopwatch</span><span class="p">.</span><span class="n">StartNew</span><span class="p">();</span>
+<span class="w">        </span><span class="n">re</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">input</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">ms</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sw</span><span class="p">.</span><span class="n">Elapsed</span><span class="p">.</span><span class="n">TotalMilliseconds</span><span class="p">;</span>
+<span class="w">        </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"{n} 個字 | {ms,9:F1} ms{(prev &gt; 0 ? $"</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="err">是前一個的</span><span class="w"> </span><span class="p">{</span><span class="n">ms</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">prev</span><span class="p">:</span><span class="n">F1</span><span class="p">}</span><span class="w"> </span><span class="err">倍</span><span class="s">" : "")}"</span><span class="p">);</span>
+<span class="w">        </span><span class="n">prev</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ms</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<figure><img src="fig-4.png" alt="實際執行結果：每多一個字，時間就加倍；28 個字要 17 秒" loading="lazy"><figcaption>實際執行結果：每多一個字，時間就加倍；28 個字要 17 秒</figcaption></figure>
+<p>「每多一個字就加倍」是正則表達式回溯爆炸（catastrophic backtracking）的典型樣子。客人打的 <code>chenyutingtaipei1988gmail.com</code> 是 29 個字，中間有 <code>.</code>，實測要 13 秒左右；一個 26 個字、沒有 @ 的字串要 4 秒；如果有人故意貼一串 40 個字的英數字，照這個倍數算會是好幾個小時（這一點沒有實際跑，是從上面的倍數推算）。</p>
+<h2>為什麼會這樣：分隔字元是「可有可無」</h2>
+<p>問題在 <code>@</code> 前面這一段：</p>
+<div class="hl"><pre><span></span><code>([a-zA-Z0-9]+[._-]?)*[a-zA-Z0-9]+
+</code></pre></div>
+
+<p>括號裡是「一段英數字，後面可以接一個 <code>.</code>、<code>_</code> 或 <code>-</code>」，整組可以重複。原作者的意思是「用分隔字元隔開的幾段英數字」，可是分隔字元寫成了可有可無（<code>?</code>），於是一串連續的英數字，也能被切成好幾段，每一段都算「後面沒接分隔字元」。</p>
+<p>以 <code>abcd</code> 為例，光是括號這一組，就有這麼多種切法：</p>
+<figure><img src="fig-5.png" alt="同一串 abcd，括號那一組可以切成 8 種；n 個字有 2 的 n−1 次方種，比對失敗時，回溯引擎會把每一種都試過才放棄" loading="lazy"><figcaption>同一串 abcd，括號那一組可以切成 8 種；n 個字有 2 的 n−1 次方種，比對失敗時，回溯引擎會把每一種都試過才放棄</figcaption></figure>
+<p>所以平常大家輸入正確的 Email，驗證都在 1 ms 內，測試時也不會發現。只有「長、而且最後不合格」的輸入才會觸發：少打 @、把電話姓名一起貼進 Email 欄、機器人亂填的字串都算。</p>
+<p>.NET 的 <code>Regex.IsMatch</code> 預設沒有逾時（本文環境印出來是 <code>InfiniteMatchTimeout</code>），所以它會一直算到試完為止，這段時間占著一條執行緒、一個核心。</p>
+<h2>第四步：系統裡還有哪些會爆</h2>
+<p>找到一個之後，接著要問的是「還有沒有別的」。先用 grep 把系統裡所有的正則表達式列出來，C#、Razor 頁面和前端 JavaScript 都要找：</p>
+<div class="hl"><pre><span></span><code>grep<span class="w"> </span>-rnE<span class="w"> </span>--include<span class="o">=</span>*.cs<span class="w"> </span>--include<span class="o">=</span>*.cshtml<span class="w"> </span>--include<span class="o">=</span>*.js<span class="w"> </span><span class="s1">'Regex|RegularExpression|/\^'</span><span class="w"> </span>.
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>./Controllers/CourseAdminController.cs:1:using System.Text.RegularExpressions;
+./Controllers/CourseAdminController.cs:5:    static readonly Regex UrlRule = new(@"^(https?://)?([\w-]+\.)+[\w-]+(/[\w\-./?%&amp;=]*)?$");
+./Controllers/CourseAdminController.cs:6:    static readonly Regex TagRule = new(@"^(\w+\s?)*$");
+./wwwroot/js/signup.js:1:const emailRule = /^([a-zA-Z0-9]+[._-]?)*[a-zA-Z0-9]+@([a-zA-Z0-9]+[.-]?)*[a-zA-Z0-9]+\.[a-zA-Z]{2,}$/;
+./Models/SignupForm.cs:5:    [Required, RegularExpression(@"^[\u4e00-\u9fa5A-Za-z ]{1,30}$")]
+./Helpers/InputCheck.cs:1:using System.Text.RegularExpressions;
+./Helpers/InputCheck.cs:6:        Regex.IsMatch(s, @"^([a-zA-Z0-9]+[._-]?)*[a-zA-Z0-9]+@([a-zA-Z0-9]+[.-]?)*[a-zA-Z0-9]+\.[a-zA-Z]{2,}$");
+./Helpers/InputCheck.cs:8:    public static bool IsMobile(string s) =&gt; Regex.IsMatch(s, @"^09\d{8}$");
+</code></pre></div>
+
+<p>（這是本文示範用的虛構原始碼，真實系統通常會多很多筆。）</p>
+<p>一個一個用眼睛看，容易漏，也很難說服別人「這個安全」。比較穩的做法是把 pattern 貼進一支小程式，用同一組怪輸入測：前面接幾種常見開頭，中間把一小段字重複 n 次，最後接一個不合格的字，逼引擎把所有切法試完。每一次比對設 1 秒逾時，避免測試程式自己卡住：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 怪輸入：前綴 + 重複片段 n 次 + 結尾（最後一個字故意不合格，逼它把所有拆法試完）</span>
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">prefixes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">""</span><span class="p">,</span><span class="w"> </span><span class="s">"a@"</span><span class="p">,</span><span class="w"> </span><span class="s">"http://"</span><span class="w"> </span><span class="p">};</span>
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">units</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">"a"</span><span class="p">,</span><span class="w"> </span><span class="s">"1"</span><span class="p">,</span><span class="w"> </span><span class="s">"a."</span><span class="p">,</span><span class="w"> </span><span class="s">"a-"</span><span class="p">,</span><span class="w"> </span><span class="s">"a "</span><span class="w"> </span><span class="p">};</span>
+<span class="kt">string</span><span class="p">[]</span><span class="w"> </span><span class="n">suffixes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="s">"!"</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="w"> </span><span class="p">};</span>
+<span class="kt">int</span><span class="p">[]</span><span class="w"> </span><span class="n">lengths</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="mi">12</span><span class="p">,</span><span class="w"> </span><span class="mi">16</span><span class="p">,</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span><span class="w"> </span><span class="mi">24</span><span class="w"> </span><span class="p">};</span>
+
+<span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="p">(</span><span class="k">where</span><span class="p">,</span><span class="w"> </span><span class="n">p</span><span class="p">)</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">patterns</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">re</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="n">p</span><span class="p">,</span><span class="w"> </span><span class="n">RegexOptions</span><span class="p">.</span><span class="n">None</span><span class="p">,</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">1</span><span class="p">));</span>
+<span class="w">    </span><span class="kt">string</span><span class="w"> </span><span class="n">worstShape</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">""</span><span class="p">;</span><span class="w"> </span><span class="kt">double</span><span class="p">[]</span><span class="w"> </span><span class="n">worst</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">double</span><span class="p">[</span><span class="n">lengths</span><span class="p">.</span><span class="n">Length</span><span class="p">];</span>
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">pre</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">prefixes</span><span class="p">)</span><span class="w"> </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">u</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">units</span><span class="p">)</span><span class="w"> </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">suf</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">suffixes</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">times</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">double</span><span class="p">[</span><span class="n">lengths</span><span class="p">.</span><span class="n">Length</span><span class="p">];</span>
+<span class="w">        </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">lengths</span><span class="p">.</span><span class="n">Length</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">input</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">pre</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="kt">string</span><span class="p">.</span><span class="n">Concat</span><span class="p">(</span><span class="n">Enumerable</span><span class="p">.</span><span class="n">Repeat</span><span class="p">(</span><span class="n">u</span><span class="p">,</span><span class="w"> </span><span class="n">lengths</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">u</span><span class="p">.</span><span class="n">Length</span><span class="p">))</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">suf</span><span class="p">;</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">sw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Stopwatch</span><span class="p">.</span><span class="n">StartNew</span><span class="p">();</span>
+<span class="w">            </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">re</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">input</span><span class="p">);</span><span class="w"> </span><span class="n">times</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">sw</span><span class="p">.</span><span class="n">Elapsed</span><span class="p">.</span><span class="n">TotalMilliseconds</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">            </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">RegexMatchTimeoutException</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">j</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">i</span><span class="p">;</span><span class="w"> </span><span class="n">j</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">times</span><span class="p">.</span><span class="n">Length</span><span class="p">;</span><span class="w"> </span><span class="n">j</span><span class="o">++</span><span class="p">)</span><span class="w"> </span><span class="n">times</span><span class="p">[</span><span class="n">j</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="kt">double</span><span class="p">.</span><span class="n">PositiveInfinity</span><span class="p">;</span><span class="w"> </span><span class="k">break</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">Compare</span><span class="p">(</span><span class="n">times</span><span class="p">,</span><span class="w"> </span><span class="n">worst</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">worst</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">times</span><span class="p">;</span><span class="w"> </span><span class="n">worstShape</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">$"\"{pre}\"+\"{u}\"×n+\"{suf}\""</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">worst</span><span class="p">[</span><span class="o">^</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span><span class="w"> </span><span class="n">worstShape</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"（每一種都在 1ms 內）"</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="kt">bool</span><span class="w"> </span><span class="n">danger</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">worst</span><span class="p">[</span><span class="o">^</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">100</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">worst</span><span class="p">[</span><span class="o">^</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">10</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">Math</span><span class="p">.</span><span class="n">Max</span><span class="p">(</span><span class="n">worst</span><span class="p">[</span><span class="o">^</span><span class="mi">2</span><span class="p">],</span><span class="w"> </span><span class="mf">0.01</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">worst</span><span class="p">[</span><span class="o">^</span><span class="mi">1</span><span class="p">]</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span>
+<span class="w">    </span><span class="c1">// …（輸出一行：位置、最慢的輸入、四種長度的時間、判定）</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<figure><img src="fig-6.png" alt="實際執行結果（整理成表格，數字未更動）：Email 之外，後台的「標籤」驗證也會爆，這一個之前沒人回報過" loading="lazy"><figcaption>實際執行結果（整理成表格，數字未更動）：Email 之外，後台的「標籤」驗證也會爆，這一個之前沒人回報過</figcaption></figure>
+<p>標籤的 <code>^(\w+\s?)*$</code> 跟 Email 是同一種寫法：空白可有可無，於是一串連續的字可以切成很多段。它只在後台用，碰到的機會比較小，可是後台人員貼一段長文字進標籤欄，一樣會卡住一條執行緒。</p>
+<p>這支測試程式抓得到的是「同一段字重複很多次」這一類爆法，不保證抓得到所有寫法。它的用處是把「看起來怪怪的」變成「量得出來」，抓到的一定要修，沒抓到的，pattern 本身有巢狀量詞（括號裡有 <code>+</code> 或 <code>*</code>，括號外又有 <code>*</code> 或 <code>+</code>）的，還是要再看一眼。</p>
+<p>前端的 <code>signup.js</code> 也有同一個 pattern（本文的示範網站沒有接上前端檢查，請求直接送到主機）。拿 Node.js 22 跑同樣的 <code>chenyutingtaipei1988gmail.com</code>，實測 678 ms；<code>a</code> 重複 30 個再接 <code>!</code> 要 872 ms，每多 2 個字約變成 4 倍。如果前端用它在送出前檢查，卡住的會是客人自己的瀏覽器分頁，不會拖慢主機，但客人看到的一樣是「按了沒反應」。瀏覽器裡沒有實際測。</p>
+<h2>四種修法，各擋得住什麼</h2>
+<p>常見的修法有四種。拿同樣兩個輸入（客人少打 @ 的 29 個字，和一串 254 個字的故意輸入）各量一次：</p>
+<div class="hl"><pre><span></span><code><span class="kt">var</span><span class="w"> </span><span class="n">ways</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Name</span><span class="p">,</span><span class="w"> </span><span class="n">Func</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">bool</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Check</span><span class="p">)[]</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"原本"</span><span class="p">,</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="n">oldP</span><span class="p">,</span><span class="w"> </span><span class="n">RegexOptions</span><span class="p">.</span><span class="n">None</span><span class="p">,</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">60</span><span class="p">)).</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">)),</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"只加長度上限 254"</span><span class="p">,</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">s</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">254</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="n">oldP</span><span class="p">,</span><span class="w"> </span><span class="n">RegexOptions</span><span class="p">.</span><span class="n">None</span><span class="p">,</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">60</span><span class="p">)).</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">)),</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"原本＋逾時 100ms"</span><span class="p">,</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="n">oldP</span><span class="p">,</span><span class="w"> </span><span class="n">RegexOptions</span><span class="p">.</span><span class="n">None</span><span class="p">,</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromMilliseconds</span><span class="p">(</span><span class="mi">100</span><span class="p">)).</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">)),</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"改寫 pattern"</span><span class="p">,</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="n">newP</span><span class="p">).</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">)),</span>
+<span class="w">    </span><span class="p">(</span><span class="s">"原本＋NonBacktracking"</span><span class="p">,</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Regex</span><span class="p">(</span><span class="n">oldP</span><span class="p">,</span><span class="w"> </span><span class="n">RegexOptions</span><span class="p">.</span><span class="n">NonBacktracking</span><span class="p">).</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">)),</span>
+<span class="p">};</span>
+</code></pre></div>
+
+<p>「原本」這一列為了讓測試跑得完，設了 60 秒逾時；實際系統裡的原本寫法沒有逾時。</p>
+<figure><img src="fig-7.png" alt="實際執行結果（整理成表格，數字未更動）：只加長度上限擋不住；逾時是保險；改寫或 NonBacktracking 才是真的修好" loading="lazy"><figcaption>實際執行結果（整理成表格，數字未更動）：只加長度上限擋不住；逾時是保險；改寫或 NonBacktracking 才是真的修好</figcaption></figure>
+<p>逐一說明：</p>
+<ul>
+<li><strong>只加長度上限：擋不住。</strong> Email 一般採用的長度上限是 254 個字元，這個上限該加，但 26 個字就要 4 秒，上限再怎麼合理都太寬。它的作用是限制「最壞能壞到哪裡」，搭配其他修法用。</li>
+<li><strong>加逾時：保險，算不上修好。</strong> 逾時一到會丟出 <code>RegexMatchTimeoutException</code>，呼叫的地方要接住，決定當成「格式不正確」還是回錯誤；而且每個怪輸入仍然要燒滿逾時的時間。順帶一提，本文環境查到 <code>[RegularExpression]</code> 這個 attribute 預設有 2000 ms 逾時，直接呼叫 <code>Regex.IsMatch</code> 則沒有，同一個 pattern 放在不同地方，行為不一樣。</li>
+<li><strong>改寫 pattern：根本的修法。</strong> 把「一段英數字，後面可以接分隔字元」改成「一段英數字，之後每個分隔字元後面一定要接英數字」：<code>[a-zA-Z0-9]+([._-][a-zA-Z0-9]+)*</code>。這樣一串連續的英數字只有一種切法，失敗時不用回頭重試。</li>
+<li><strong>NonBacktracking：不改 pattern 也能修。</strong> .NET 7 起提供的 <code>RegexOptions.NonBacktracking</code> 不使用回溯，官方文件說明它的執行時間跟輸入長度成正比。限制是不支援 lookaround（<code>(?=…)</code>）、反向參考（<code>\1</code>）、atomic group 等語法，本文環境實測遇到這些會在建立時丟出 <code>NotSupportedException</code>。</li>
+</ul>
+<h2>改寫之前，先確認判斷結果一模一樣</h2>
+<p>改 pattern 最怕的是「效能修好了，判斷標準也跟著變了」：原本擋得掉的放行，原本可以過的被擋。所以改寫後要跟原本逐筆比對，分兩部分：手挑的例子，和大量隨機產生的短字串（短到原本的 pattern 也能很快跑完）：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 二、隨機產生大量短字串（短到原本的 pattern 也跑得完），三種寫法逐筆比對</span>
+<span class="kt">var</span><span class="w"> </span><span class="n">rnd</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Random</span><span class="p">(</span><span class="mi">20261227</span><span class="p">);</span>
+<span class="k">const</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">alphabet</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"ab1._-@"</span><span class="p">;</span>
+<span class="kt">int</span><span class="w"> </span><span class="n">total</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">200</span><span class="n">_000</span><span class="p">,</span><span class="w"> </span><span class="n">accepted</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">diffNew</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">diffNb</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">total</span><span class="p">;</span><span class="w"> </span><span class="n">i</span><span class="o">++</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">chars</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">char</span><span class="p">[</span><span class="n">rnd</span><span class="p">.</span><span class="n">Next</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="w"> </span><span class="mi">13</span><span class="p">)];</span>
+<span class="w">    </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">j</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span><span class="w"> </span><span class="n">j</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">chars</span><span class="p">.</span><span class="n">Length</span><span class="p">;</span><span class="w"> </span><span class="n">j</span><span class="o">++</span><span class="p">)</span><span class="w"> </span><span class="n">chars</span><span class="p">[</span><span class="n">j</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">alphabet</span><span class="p">[</span><span class="n">rnd</span><span class="p">.</span><span class="n">Next</span><span class="p">(</span><span class="n">alphabet</span><span class="p">.</span><span class="n">Length</span><span class="p">)];</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">s</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="kt">string</span><span class="p">(</span><span class="n">chars</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="p">(</span><span class="n">rnd</span><span class="p">.</span><span class="n">Next</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">".tw"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">""</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">bool</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">oldRe</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">o</span><span class="p">)</span><span class="w"> </span><span class="n">accepted</span><span class="o">++</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">newRe</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">)</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">o</span><span class="p">)</span><span class="w"> </span><span class="n">diffNew</span><span class="o">++</span><span class="p">;</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">nbRe</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">)</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">o</span><span class="p">)</span><span class="w"> </span><span class="n">diffNb</span><span class="o">++</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>$ ./RegexCheck compare
+輸入 | 原本 | 改寫 | NonBacktracking
+chen.yuting@gmail.com | 過 | 過 | 過
+yt_chen-1988@mail.example.com.tw | 過 | 過 | 過
+a@b.co | 過 | 過 | 過
+ken.lin@example-shop.tw | 過 | 過 | 過
+chenyuting1988gmail.com | 擋 | 擋 | 擋
+chen..yuting@gmail.com | 擋 | 擋 | 擋
+.chen@gmail.com | 擋 | 擋 | 擋
+chen.@gmail.com | 擋 | 擋 | 擋
+chen@gmail | 擋 | 擋 | 擋
+chen@gmail.c | 擋 | 擋 | 擋
+chen@-gmail.com | 擋 | 擋 | 擋
+chen@gmail..com | 擋 | 擋 | 擋
+chen yuting@gmail.com | 擋 | 擋 | 擋
+chen+news@gmail.com | 擋 | 擋 | 擋
+陳@gmail.com | 擋 | 擋 | 擋
+chen@gmail.com  | 擋 | 擋 | 擋
+
+隨機字串 200,000 筆（原本的 pattern 判定合格 1,133 筆）
+  改寫後與原本結果不同：0 筆
+  NonBacktracking 與原本結果不同：0 筆
+</code></pre></div>
+
+<p>三種寫法在 16 個手挑例子和 20 萬筆隨機字串上，結果完全一樣。</p>
+<p>表格裡有一筆值得多看一眼：<code>chen+news@gmail.com</code> 這種帶 <code>+</code> 的地址，有些信箱服務允許，原本的 pattern 會擋掉，改寫後也照樣擋。這是刻意的：這次只修效能，不改規則。要不要讓 <code>+</code> 通過，是另一個決定，要先問清楚業務上需不需要，改了也要另外通知。</p>
+<p>標籤的 <code>^(\w+\s?)*$</code> 用同樣方式改寫成 <code>^(\w+(\s\w+)*\s?)?$</code>，再用 20 萬筆隨機字串比對，結果也是 0 筆不同，254 個字的怪輸入 0.8 ms（這段比對程式和上面的寫法相同，文中沒有列出）。</p>
+<h2>修正後的驗證，和再跑一次</h2>
+<p>修正版把三件事放在一起：長度先擋、pattern 改寫、逾時當保險，並且把 Regex 物件存成 static，只建立一次：</p>
+<div class="hl"><pre><span></span><code><span class="k">using</span><span class="w"> </span><span class="nn">System.Text.RegularExpressions</span><span class="p">;</span>
+
+<span class="c1">// 修正後：長度先擋、pattern 改成沒有巢狀量詞的寫法、再加逾時當保險</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">InputCheckFixed</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">static</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">Regex</span><span class="w"> </span><span class="n">Email</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">(</span>
+<span class="w">        </span><span class="s">@"^[a-zA-Z0-9]+([._-][a-zA-Z0-9]+)*@[a-zA-Z0-9]+([.-][a-zA-Z0-9]+)*\.[a-zA-Z]{2,}$"</span><span class="p">,</span>
+<span class="w">        </span><span class="n">RegexOptions</span><span class="p">.</span><span class="n">CultureInvariant</span><span class="p">,</span>
+<span class="w">        </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromMilliseconds</span><span class="p">(</span><span class="mi">100</span><span class="p">));</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="nf">IsEmail</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">s</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">s</span><span class="p">.</span><span class="n">Length</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">or</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">254</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="k">false</span><span class="p">;</span>
+<span class="w">        </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">Email</span><span class="p">.</span><span class="n">IsMatch</span><span class="p">(</span><span class="n">s</span><span class="p">);</span><span class="w"> </span><span class="p">}</span>
+<span class="w">        </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">RegexMatchTimeoutException</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">Console</span><span class="p">.</span><span class="n">Error</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="s">$"[警告] Email 驗證逾時，長度 {s.Length}"</span><span class="p">);</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="k">false</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>逾時那一段照理不會再發生；萬一以後有人又改出會爆的 pattern，至少每次只燒 0.1 秒，而且紀錄裡會留下警告，不會再是「偶爾卡住半分鐘，沒人知道為什麼」。</p>
+<p>同一支模擬腳本，換成修正後的驗證：</p>
+<div class="hl"><pre><span></span><code>$ FIXED=1 ROUNDS=30 ./load-sim.sh
+[模擬] 客人送出 email=chenyutingtaipei1988gmail.com，連按 4 次
+[模擬] 第 1 次送出：400，等了 0.005935 秒
+[模擬] 第 2 次送出：400，等了 0.000902 秒
+[模擬] 第 3 次送出：400，等了 0.000822 秒
+[模擬] 第 4 次送出：400，等了 0.002305 秒
+[結果] 課程列表請求 30 次，回應時間：
+  中位數 0.001 秒、最慢 0.014 秒、超過 1 秒的 0 次
+[結果] 站台程式 CPU 使用率（每 2 秒取樣，200% = 2 核心全滿）：
+2% 4% 4% 2% 0% 0% 8%
+</code></pre></div>
+
+<p>客人一送出就看到「Email 格式不正確」，自然也不會連按四次；課程列表最慢 0.014 秒，CPU 沒有超過 10%。主機不用升級。</p>
+<h2>排查順序</h2>
+<figure><img src="fig-8.svg" alt="CPU 偶爾滿載、過一下自己好：從紀錄找到驗證，再掃出所有會爆的 pattern" loading="lazy"><figcaption>CPU 偶爾滿載、過一下自己好：從紀錄找到驗證，再掃出所有會爆的 pattern</figcaption></figure>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>CPU 偶爾滿載、自己恢復，先別急著加硬體。</strong> 先找那段時間裡「自己就很慢」的請求有什麼共同點；這個例子是同一個網址、而且都是失敗的請求。</li>
+<li><strong>紀錄裡的耗時，通常不含排隊的時間。</strong> 被拖慢的請求在紀錄裡可能是 0 ms，用戶端那邊卻等了好幾秒。</li>
+<li><strong>「每多一個字就加倍」是回溯爆炸的特徵。</strong> 平常的輸入完全正常，只有「長、而且最後不合格」的輸入才會觸發，測試時很難碰到。</li>
+<li><strong>看到括號裡有 <code>+</code>、括號外又有 <code>*</code>，分隔字元卻是可有可無，就要小心。</strong> 把分隔字元改成一定要有，或改用 NonBacktracking。</li>
+<li><strong><code>Regex.IsMatch</code> 預設沒有逾時。</strong> 長度上限和逾時都該加，但它們是保險，pattern 本身還是要修。</li>
+<li><strong>改 pattern 前後要逐筆比對。</strong> 這次只修效能，規則要不要放寬，另外決定。</li>
+</ul>
+<p>如果你的系統也有「偶爾整個很慢、過一下又好了」的狀況，找不到原因、主機商只建議升級，問達工作室可以先從那段時間的紀錄找出共同點，把卡住的那一段程式重現出來，修好之後再用同樣的情境驗證一次。</p>
+<blockquote>
+<p>本文的示範網站、模擬腳本與 RegexCheck 的 grow、scan、compare、options 四個指令，都在 Ubuntu 24.04 沙盒（2 個 CPU 核心，.NET SDK 8.0.134）實際執行過；文中的程式碼與執行時相同（標示「節錄」與「…」處為省略），輸出為實際輸出，表格是把輸出整理成表格，數字未更動。網站以 <code>HttpListener</code> 代替正式的 Web 伺服器，使用者操作以 <code>curl</code> 模擬；每次執行的秒數會有些微差異，例如另一次執行時客人的四次送出分別等了 15.9～22.4 秒。執行緒集區「大約每隔 2～4 秒加開一條」是從本次紀錄觀察到的現象，不同環境與 .NET 版本可能不同。Node.js 的數字以 Node.js 22.24.0 實測，瀏覽器沒有實際測試；40 個字要好幾個小時是從倍數推算，沒有實際執行。Email 的 pattern 與原始碼都是本文虛構的示範寫法；NonBacktracking 從 .NET 7 開始提供、執行時間與輸入長度成正比、不支援的語法，取自 .NET 官方文件，不支援語法的部分另在本文環境實測了 lookahead、反向參考、atomic group、lookbehind 四種。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
