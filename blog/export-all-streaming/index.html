@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>後台按「匯出全部」轉了一分鐘跳出 504，再按一次主機記憶體就滿了：大量匯出別一次載入，改成分批串流或背景產檔｜問達工作室</title>
+<meta name="description" content="一個後台的「匯出全部訂單」，資料少的時候一切正常，長到幾十萬筆後開始 504、記憶體暴衝。這篇用示範情境實際量測一次載入與分批串流的記憶體和回應時間，說明 504 是誰回的、為什麼把逾時拉長治標不治本；也實際重現串流到一半出錯時，使用者會拿到一份「看起來完整」的檔案，最後改成背景產檔、查進度、失敗自動重試再下載。程式都在沙盒以 .NET 8 實際執行過。">
+<meta property="og:title" content="後台按「匯出全部」轉了一分鐘跳出 504，再按一次主機記憶體就滿了：大量匯出別一次載入，改成分批串流或背景產檔｜問達工作室">
+<meta property="og:description" content="一個後台的「匯出全部訂單」，資料少的時候一切正常，長到幾十萬筆後開始 504、記憶體暴衝。這篇用示範情境實際量測一次載入與分批串流的記憶體和回應時間，說明 504 是誰回的、為什麼把逾時拉長治標不治本；也實際重現串流到一半出錯時，使用者會拿到一份「看起來完整」的檔案，最後改成背景產檔、查進度、失敗自動重試再下載。程式都在沙盒以 .NET 8 實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/export-all-streaming/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>後台按「匯出全部」轉了一分鐘跳出 504，再按一次主機記憶體就滿了：大量匯出別一次載入，改成分批串流或背景產檔</h1>
+<div class="meta"><span>2026-12-28</span><span>開發實作</span></div>
+<p>一間網路商店的後台有個「匯出全部訂單」按鈕，會計每個月月初按一次，把整年的訂單匯成 CSV 拿去對帳。系統剛上線那年，按下去幾秒就開始下載，沒人在意它怎麼寫的。</p>
+<p>兩年後訂單累積到幾十萬筆，會計開始反映：按下去轉了一分鐘，畫面跳出 <code>504 Gateway Time-out</code>。她以為是網路不穩，又按了一次，這次轉到一半，其他同事的後台也全部卡住，接著被登出。工程師查了一下，主機的記憶體在那幾分鐘衝到上限，程式被重新啟動。</p>
+<p>第一個想到的修法是把反向代理的逾時從 60 秒拉長到 5 分鐘。這樣確實不會再看到 504，但記憶體的問題還在，而且資料只會越來越多。</p>
+<p>以下的系統名稱、筆數、時間都是虛構的示範情境。程式在 Ubuntu 24.04 沙盒以 .NET 8（SDK 8.0.134）實際執行；資料庫用一個依編號產生訂單的假類別代替，每查 1,000 筆花 20 毫秒；反向代理用 nginx 1.24.0，逾時從常見的 60 秒縮成 5 秒。下面會說明每一段怎麼對應到正式環境。</p>
+<h2>原本的寫法：全部載入、組成一個字串再回傳</h2>
+<div class="hl"><pre><span></span><code><span class="c1">// 原本的寫法：全部載入、組成一個字串、轉成 byte[] 再回傳</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="n">Task</span><span class="o">&lt;</span><span class="n">IResult</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Old</span><span class="p">(</span><span class="n">OrderSource</span><span class="w"> </span><span class="n">src</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">sw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Stopwatch</span><span class="p">.</span><span class="n">StartNew</span><span class="p">();</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">src</span><span class="p">.</span><span class="n">GetAllAsync</span><span class="p">();</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">sb</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">StringBuilder</span><span class="p">();</span>
+<span class="w">    </span><span class="n">sb</span><span class="p">.</span><span class="n">AppendLine</span><span class="p">(</span><span class="n">Csv</span><span class="p">.</span><span class="n">Header</span><span class="p">);</span>
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">orders</span><span class="p">)</span><span class="w"> </span><span class="n">sb</span><span class="p">.</span><span class="n">AppendLine</span><span class="p">(</span><span class="n">Csv</span><span class="p">.</span><span class="n">Line</span><span class="p">(</span><span class="n">o</span><span class="p">));</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">body</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Encoding</span><span class="p">.</span><span class="n">UTF8</span><span class="p">.</span><span class="n">GetBytes</span><span class="p">(</span><span class="n">sb</span><span class="p">.</span><span class="n">ToString</span><span class="p">());</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">bytes</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Encoding</span><span class="p">.</span><span class="n">UTF8</span><span class="p">.</span><span class="n">GetPreamble</span><span class="p">().</span><span class="n">Concat</span><span class="p">(</span><span class="n">body</span><span class="p">).</span><span class="n">ToArray</span><span class="p">();</span><span class="w">   </span><span class="c1">// 加 BOM，Excel 開才不會亂碼</span>
+<span class="w">    </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"[舊版] 組好檔案：{orders.Count:N0} 筆，{bytes.Length:N0} bytes，{sw.ElapsedMilliseconds:N0} ms"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">File</span><span class="p">(</span><span class="n">bytes</span><span class="p">,</span><span class="w"> </span><span class="s">"text/csv; charset=utf-8"</span><span class="p">,</span><span class="w"> </span><span class="s">"orders.csv"</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>寫法很直覺，資料少的時候也完全沒問題。<code>OrderSource</code> 是代替資料庫的假類別，有兩個方法：<code>GetAllAsync()</code> 代表 <code>db.Orders.OrderBy(o =&gt; o.Id).ToList()</code>，一次把全部訂單讀進來；<code>GetBatchAsync(afterId, maxId, size, ct)</code> 代表 <code>WHERE id &gt; @afterId AND id &lt;= @maxId ORDER BY id LIMIT @size</code>，一次讀一批，後面會用到。每筆訂單有編號、建立時間、客戶、地址、金額、狀態六個欄位，匯出來一行大約 100 bytes。</p>
+<h2>第一步：量清楚多少筆、多大、花多久、吃多少記憶體</h2>
+<p>在動手改之前，先把「資料量變大時發生什麼事」量出來。每次量測都重新啟動一支伺服器，用 curl 下載一次，從 <code>/proc/&lt;pid&gt;/status</code> 讀這支程式的峰值記憶體（<code>VmHWM</code>）：</p>
+<div class="hl"><pre><span></span><code><span class="ch">#!/bin/bash</span>
+<span class="c1"># 每次量測都重開一支伺服器，記錄峰值記憶體（VmHWM）、第一個 byte 與整個下載的時間</span>
+<span class="nb">cd</span><span class="w"> </span><span class="s2">"</span><span class="k">$(</span>dirname<span class="w"> </span><span class="s2">"</span><span class="nv">$0</span><span class="s2">"</span><span class="k">)</span><span class="s2">"</span>
+<span class="k">for</span><span class="w"> </span>n<span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="m">100000</span><span class="w"> </span><span class="m">300000</span><span class="w"> </span><span class="m">600000</span><span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">  </span><span class="k">for</span><span class="w"> </span>mode<span class="w"> </span><span class="k">in</span><span class="w"> </span>old<span class="w"> </span>stream<span class="p">;</span><span class="w"> </span><span class="k">do</span>
+<span class="w">    </span>env<span class="w"> </span><span class="nv">ORDER_COUNT</span><span class="o">=</span><span class="nv">$n</span><span class="w"> </span><span class="nv">$ENVX</span><span class="w"> </span>dotnet<span class="w"> </span>bin/Release/net8.0/ExportDemo.dll<span class="w"> </span>--urls<span class="w"> </span>http://127.0.0.1:5000<span class="w"> </span>&gt;<span class="w"> </span>/dev/null<span class="w"> </span><span class="p">&amp;</span>
+<span class="w">    </span><span class="nv">pid</span><span class="o">=</span><span class="nv">$!</span>
+<span class="w">    </span><span class="k">until</span><span class="w"> </span>curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:5000/ping<span class="w"> </span>&gt;<span class="w"> </span>/dev/null<span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span>sleep<span class="w"> </span><span class="m">0</span>.2<span class="p">;</span><span class="w"> </span><span class="k">done</span>
+<span class="w">    </span><span class="nv">base</span><span class="o">=</span><span class="k">$(</span>awk<span class="w"> </span><span class="s1">'/VmHWM/{print $2}'</span><span class="w"> </span>/proc/<span class="nv">$pid</span>/status<span class="k">)</span>
+<span class="w">    </span><span class="nv">t</span><span class="o">=</span><span class="k">$(</span>curl<span class="w"> </span>-s<span class="w"> </span>-o<span class="w"> </span>out-<span class="nv">$mode</span>.csv<span class="w"> </span>-w<span class="w"> </span><span class="s2">"%{time_starttransfer} %{time_total} %{http_code}"</span><span class="w"> </span>http://127.0.0.1:5000/export/<span class="nv">$mode</span><span class="k">)</span>
+<span class="w">    </span><span class="nv">peak</span><span class="o">=</span><span class="k">$(</span>awk<span class="w"> </span><span class="s1">'/VmHWM/{print $2}'</span><span class="w"> </span>/proc/<span class="nv">$pid</span>/status<span class="k">)</span>
+<span class="w">    </span><span class="nv">size</span><span class="o">=</span><span class="k">$(</span>stat<span class="w"> </span>-c<span class="w"> </span>%s<span class="w"> </span>out-<span class="nv">$mode</span>.csv<span class="k">)</span>
+<span class="w">    </span><span class="nv">lines</span><span class="o">=</span><span class="k">$(</span>wc<span class="w"> </span>-l<span class="w"> </span>&lt;<span class="w"> </span>out-<span class="nv">$mode</span>.csv<span class="k">)</span>
+<span class="w">    </span><span class="nb">printf</span><span class="w"> </span><span class="s2">"%-6s %8d 筆  檔案 %6.1f MB  第一個byte %6.2f s  全部 %6.2f s  HTTP %s  峰值記憶體 %6.0f MB（啟動後 %3.0f MB）\n"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">      </span><span class="nv">$mode</span><span class="w"> </span><span class="k">$((</span><span class="nv">lines</span><span class="o">-</span><span class="m">1</span><span class="k">))</span><span class="w"> </span><span class="k">$(</span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$size</span><span class="s2">/1048576"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>bc<span class="w"> </span>-l<span class="k">)</span><span class="w"> </span><span class="nv">$t</span><span class="w"> </span><span class="k">$(</span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$peak</span><span class="s2">/1024"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>bc<span class="w"> </span>-l<span class="k">)</span><span class="w"> </span><span class="k">$(</span><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$base</span><span class="s2">/1024"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>bc<span class="w"> </span>-l<span class="k">)</span>
+<span class="w">    </span><span class="nb">kill</span><span class="w"> </span><span class="nv">$pid</span><span class="p">;</span><span class="w"> </span><span class="nb">wait</span><span class="w"> </span><span class="nv">$pid</span><span class="w"> </span><span class="m">2</span>&gt;/dev/null
+<span class="w">  </span><span class="k">done</span>
+<span class="k">done</span>
+</code></pre></div>
+
+<p><code>old</code> 是上面的原本寫法，<code>stream</code> 是後面會介紹的分批串流。不限制記憶體時的實際輸出：</p>
+<div class="hl"><pre><span></span><code>old      100000 筆  檔案    9.3 MB  第一個byte   2.21 s  全部   2.22 s  HTTP 200  峰值記憶體    164 MB（啟動後  68 MB）
+stream   100000 筆  檔案    9.3 MB  第一個byte   0.04 s  全部   2.26 s  HTTP 200  峰值記憶體    124 MB（啟動後  68 MB）
+old      300000 筆  檔案   28.0 MB  第一個byte   6.57 s  全部   6.60 s  HTTP 200  峰值記憶體    375 MB（啟動後  68 MB）
+stream   300000 筆  檔案   28.0 MB  第一個byte   0.04 s  全部   6.57 s  HTTP 200  峰值記憶體    212 MB（啟動後  68 MB）
+old      600000 筆  檔案   56.0 MB  第一個byte  12.92 s  全部  12.99 s  HTTP 200  峰值記憶體    676 MB（啟動後  68 MB）
+stream   600000 筆  檔案   56.0 MB  第一個byte   0.04 s  全部  13.13 s  HTTP 200  峰值記憶體    339 MB（啟動後  68 MB）
+</code></pre></div>
+
+<p>這張表有三件事值得看：</p>
+<p><strong>原本的寫法要全部做完，才送出第一個 byte。</strong> 「第一個 byte」和「全部」幾乎一樣：60 萬筆要等 12.9 秒，這段時間瀏覽器只看得到轉圈。串流版 0.04 秒就開始送，但總時間和原本差不多。串流不會讓匯出變快，它只是讓資料一邊產生一邊送出去。</p>
+<p><strong>原本的寫法多吃的記憶體，大約是檔案大小的 10～11 倍。</strong> 56 MB 的檔案，峰值比啟動後多了 608 MB。回頭看程式，同一份資料在記憶體裡至少有這幾份：60 萬個訂單物件（每筆還帶著幾個字串）、<code>StringBuilder</code> 裡的內容（.NET 字串一個字元佔 2 bytes）、<code>sb.ToString()</code> 複製出來的整個字串、<code>GetBytes</code> 轉出來的 byte 陣列，以及為了加 BOM 用 <code>Concat().ToArray()</code> 再組一次的陣列。資料多一倍，這幾份就一起多一倍。</p>
+<p><strong>串流版的記憶體也跟著筆數往上長，但那是還沒回收的垃圾。</strong> 60 萬筆跑完後查 GC 的統計，<code>gen0=0 gen1=0 gen2=0</code>：整段匯出 GC 一次都沒跑。ASP.NET Core 預設用 Server GC，記憶體充足時它不急著回收。把 gen0 的額度限制在 4 MB（<code>DOTNET_GCgen0size=0x400000</code>）再跑一次，gen0 回收了 19 次，峰值只有 112 MB。用工作管理員或 <code>docker stats</code> 看記憶體時要記得這件事，數字高不一定代表東西還在用。</p>
+<h2>把記憶體限制住：原本的寫法 30 萬筆就 OutOfMemoryException</h2>
+<p>正式環境的程式通常不是一個人用一整台主機，容器也常設了記憶體上限。依 .NET 文件，容器有記憶體上限時，GC 堆積的上限預設是那個上限的 75%。本文環境沒有 Docker，改用 <code>DOTNET_GCHeapHardLimit</code> 直接把堆積上限設成 200 MB，同一支量測腳本再跑一次：</p>
+<div class="hl"><pre><span></span><code><span class="nv">ENVX</span><span class="o">=</span><span class="s2">"DOTNET_GCHeapHardLimit=0xC800000"</span><span class="w"> </span>./measure.sh
+</code></pre></div>
+
+<figure><img src="fig-1.png" alt="實際執行結果：GC 堆積上限 200 MB 時，原本的寫法從 30 萬筆開始回 500；分批串流的峰值記憶體維持在 106～114 MB" loading="lazy"><figcaption>實際執行結果：GC 堆積上限 200 MB 時，原本的寫法從 30 萬筆開始回 500；分批串流的峰值記憶體維持在 106～114 MB</figcaption></figure>
+<p>30 萬筆那次，伺服器的紀錄：</p>
+<div class="hl"><pre><span></span><code>fail: Microsoft.AspNetCore.Server.Kestrel[13]
+      Connection id "0HNR4FSBIUGP6", Request id "0HNR4FSBIUGP6:00000001": An unhandled exception was thrown by the application.
+      System.OutOfMemoryException: Exception of type 'System.OutOfMemoryException' was thrown.
+         at System.Text.Encoding.GetBytes(String s)
+</code></pre></div>
+
+<p>另一次執行是在 <code>StringBuilder.ToString()</code> 失敗，位置不固定，都是在「再複製一份」的那一步撐不住。開頭的情境就是這樣：會計第二次按下去，兩個匯出同時在組字串，記憶體撐不住，整個程式被重啟，其他人的後台跟著斷線。</p>
+<h2>504 是誰回的：代理在等「下一段資料」</h2>
+<p>在程式前面放一台 nginx，設定和正式機常見的寫法一樣，只是逾時縮成 5 秒：</p>
+<div class="hl"><pre><span></span><code><span class="k">location</span><span class="w"> </span><span class="s">/</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="kn">proxy_pass</span><span class="w"> </span><span class="s">http://127.0.0.1:5000</span><span class="p">;</span>
+<span class="w">    </span><span class="kn">proxy_read_timeout</span><span class="w"> </span><span class="s">5s</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>30 萬筆，分別經過 nginx 下載兩種寫法：</p>
+<figure><img src="fig-2.png" alt="實際執行結果（節錄）：原本的寫法 5 秒時被 nginx 回 504，伺服器 1.4 秒後才把檔案組好；串流版總共 6.6 秒，超過 5 秒也照樣下載完成" loading="lazy"><figcaption>實際執行結果（節錄）：原本的寫法 5 秒時被 nginx 回 504，伺服器 1.4 秒後才把檔案組好；串流版總共 6.6 秒，超過 5 秒也照樣下載完成</figcaption></figure>
+<p>nginx 文件對 <code>proxy_read_timeout</code> 的說明是：這個逾時只算「兩次讀取之間」的間隔，不是整個回應的傳輸時間。所以 504 的意思不是「匯出太久」，而是「5 秒內沒有收到任何東西」。原本的寫法要把檔案全部組好才送出第一個 byte，連回應的標頭都還沒出來；串流版每批 1,000 筆就送一次，總時間超過 5 秒也不會被切斷。</p>
+<figure><img src="fig-3.svg" alt="同樣 30 萬筆：原本的寫法在組好檔案前什麼都沒送，代理等滿 5 秒就回 504；串流版每批都有資料送出，代理一直有東西可讀" loading="lazy"><figcaption>同樣 30 萬筆：原本的寫法在組好檔案前什麼都沒送，代理等滿 5 秒就回 504；串流版每批都有資料送出，代理一直有東西可讀</figcaption></figure>
+<p>注意伺服器紀錄的時間：nginx 在 09:08:54 就回了 504，程式到 09:08:56 才組好檔案。使用者已經看到錯誤，伺服器還在替他做事。直接連程式、讓 curl 在 2 秒時放棄，也是一樣：</p>
+<div class="hl"><pre><span></span><code>09:09:18.040 [串流] 使用者中斷，停在第 92,000 筆，2,000 ms
+09:09:20.331 [舊版] 組好檔案：300,000 筆，29,337,040 bytes，6,302 ms
+</code></pre></div>
+
+<p>原本的寫法在 curl 放棄後又跑了 4.3 秒，把 30 萬筆全部組完；串流版在 curl 放棄的同一個時間點就停了。差別在串流版把 <code>HttpContext.RequestAborted</code> 傳給每一次查詢，連線一斷，下一次查詢就被取消。</p>
+<p>回到開頭「把逾時拉長到 5 分鐘」的修法：504 會消失，但記憶體一樣是檔案的 10 倍以上，使用者關掉分頁之後伺服器一樣做到完，連按兩次就有兩份。逾時只是把問題藏起來。</p>
+<h2>改成分批串流：每批 1,000 筆，寫完就送出去</h2>
+<div class="hl"><pre><span></span><code><span class="c1">// 分批查詢、邊查邊寫：每批 1,000 筆，寫完就送出去</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="n">Task</span><span class="w"> </span><span class="nf">Stream</span><span class="p">(</span><span class="n">HttpContext</span><span class="w"> </span><span class="n">ctx</span><span class="p">,</span><span class="w"> </span><span class="n">OrderSource</span><span class="w"> </span><span class="n">src</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">ct</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">RequestAborted</span><span class="p">;</span><span class="w">                    </span><span class="c1">// 使用者關掉分頁或連線中斷時會被取消</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">sw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Stopwatch</span><span class="p">.</span><span class="n">StartNew</span><span class="p">();</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">maxId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">src</span><span class="p">.</span><span class="n">MaxId</span><span class="p">();</span><span class="w">                        </span><span class="c1">// 只匯出「按下去那一刻」以前的資料</span>
+<span class="w">    </span><span class="n">ctx</span><span class="p">.</span><span class="n">Response</span><span class="p">.</span><span class="n">ContentType</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"text/csv; charset=utf-8"</span><span class="p">;</span>
+<span class="w">    </span><span class="n">ctx</span><span class="p">.</span><span class="n">Response</span><span class="p">.</span><span class="n">Headers</span><span class="p">.</span><span class="n">ContentDisposition</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"attachment; filename=orders.csv"</span><span class="p">;</span>
+
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">rows</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="k">try</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">await</span><span class="w"> </span><span class="k">using</span><span class="w"> </span><span class="nn">var</span><span class="w"> </span><span class="n">w</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">StreamWriter</span><span class="p">(</span><span class="n">ctx</span><span class="p">.</span><span class="n">Response</span><span class="p">.</span><span class="n">Body</span><span class="p">,</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">UTF8Encoding</span><span class="p">(</span><span class="k">true</span><span class="p">),</span><span class="w"> </span><span class="mi">64</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1024</span><span class="p">);</span>
+<span class="w">        </span><span class="k">await</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">WriteLineAsync</span><span class="p">(</span><span class="n">Csv</span><span class="p">.</span><span class="n">Header</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">long</span><span class="w"> </span><span class="n">last</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">        </span><span class="k">while</span><span class="w"> </span><span class="p">(</span><span class="k">true</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">batch</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">src</span><span class="p">.</span><span class="n">GetBatchAsync</span><span class="p">(</span><span class="n">last</span><span class="p">,</span><span class="w"> </span><span class="n">maxId</span><span class="p">,</span><span class="w"> </span><span class="mi">1000</span><span class="p">,</span><span class="w"> </span><span class="n">ct</span><span class="p">);</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">batch</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">break</span><span class="p">;</span>
+<span class="w">            </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">batch</span><span class="p">)</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">WriteLineAsync</span><span class="p">(</span><span class="n">Csv</span><span class="p">.</span><span class="n">Line</span><span class="p">(</span><span class="n">o</span><span class="p">));</span>
+<span class="w">            </span><span class="k">await</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">FlushAsync</span><span class="p">(</span><span class="n">ct</span><span class="p">);</span>
+<span class="w">            </span><span class="n">last</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">batch</span><span class="p">[</span><span class="o">^</span><span class="mi">1</span><span class="p">].</span><span class="n">Id</span><span class="p">;</span>
+<span class="w">            </span><span class="n">rows</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">batch</span><span class="p">.</span><span class="n">Count</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"[串流] 完成：{rows:N0} 筆，{sw.ElapsedMilliseconds:N0} ms"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">OperationCanceledException</span><span class="p">)</span><span class="w"> </span><span class="k">when</span><span class="w"> </span><span class="p">(</span><span class="n">ct</span><span class="p">.</span><span class="n">IsCancellationRequested</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"[串流] 使用者中斷，停在第 {rows:N0} 筆，{sw.ElapsedMilliseconds:N0} ms"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"[串流] 失敗：{ex.Message}，已送出 {rows:N0} 筆"</span><span class="p">);</span>
+<span class="w">        </span><span class="k">throw</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>幾個細節：</p>
+<ul>
+<li><strong>用「上一批最後一筆的編號」接著抓，不用 OFFSET。</strong> 匯出途中有人新增或改狀態，OFFSET 分頁會重複或跳過資料，原因在〈<a href="https://hn83320589.github.io/wenda-studio/blog/offset-pagination-export/">匯出 3,000 筆訂單，筆數完全對，會計卻找到 61 張重複、61 張不見</a>〉寫過。這裡再加上 <code>maxId</code>：開始時記下最大編號，匯出途中新成立的訂單不會混進來，檔案內容就是「按下去那一刻」的資料。</li>
+<li><strong>BOM 交給 <code>StreamWriter</code>。</strong> <code>new UTF8Encoding(true)</code> 會在檔案開頭寫入 <code>EF BB BF</code>，下載後用 <code>od</code> 檢查過，兩種寫法的檔案大小一樣都是 29,337,040 bytes。</li>
+<li><strong>一定要用 <code>await using</code>。</strong> 實際改成 <code>using</code> 試過：Kestrel 預設不允許同步寫入，<code>StreamWriter</code> 在同步 <code>Dispose</code> 時會把緩衝區同步寫出去，丟出 <code>InvalidOperationException: Synchronous operations are disallowed</code>，使用者拿到 500。</li>
+<li><strong>每批 <code>FlushAsync</code> 一次。</strong> 不 flush 的話，資料會先堆在 64 KB 的緩衝區；批次大小決定了記憶體用量和查詢次數之間的取捨。</li>
+</ul>
+<h2>串流的代價：送出 200 之後就不能反悔</h2>
+<p>串流解決了記憶體和 504，但多了一個原本沒有的問題。讓假資料庫在第 120 批查詢時逾時（<code>FAIL_AT_BATCH=120</code>），看看使用者拿到什麼：</p>
+<div class="hl"><pre><span></span><code>== 第 120 批查詢逾時
+HTTP 200  收到 11637011 bytes
+curl 結束代碼 18
+檔案行數 119001
+A000118999,2024-09-04 21:57:00,劉怡君,示範市中正區測試路 200 號 8 樓,2063,已取消
+A000119000,2024-09-04 22:00:00,王小明,示範市中正區測試路 201 號 9 樓,2100,已付款
+</code></pre></div>
+
+<p>HTTP 狀態碼是 200。原本的寫法失敗時會回 500，因為什麼都還沒送；串流版在第一批就把 200 和標頭送出去了，之後出錯也改不回來。程式能做的只有讓連線不正常地結束：例外往外丟，Kestrel 就中斷這條連線，curl 回報結束代碼 18（傳輸沒完成）。</p>
+<p>麻煩的是檔案本身。每批 flush 一次，所以最後一行是完整的，檔案停在第 119,000 筆，看不出被截斷。如果程式把例外吞掉，情況更糟。下面是常見的寫法，迴圈和上面的串流版相同，catch 改成只記 log、沒有 <code>throw</code>：</p>
+<div class="hl"><pre><span></span><code><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"[吞掉] 匯出時發生錯誤：{ex.Message}，已送出 {rows:N0} 筆"</span><span class="p">);</span><span class="w">   </span><span class="c1">// 沒有 throw</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<figure><img src="fig-4.png" alt="實際執行結果：同樣在第 120 批查詢逾時，兩種寫法給出的檔案一模一樣；差別只在下載端知不知道它不完整" loading="lazy"><figcaption>實際執行結果：同樣在第 120 批查詢逾時，兩種寫法給出的檔案一模一樣；差別只在下載端知不知道它不完整</figcaption></figure>
+<p>吞掉例外的版本，對下載端來說就是一次成功的下載，會計會拿著 11 萬 9 千筆去對帳。就算例外有往外丟，瀏覽器標示失敗，使用者也可能已經打開過那份檔案。用 curl 或排程下載的程式，沒檢查結束代碼的話一樣會留下半份檔案。</p>
+<p>所以串流適合「失敗了重按一次就好」的匯出。如果檔案要拿去對帳、要交給別人，需要有人在檔案交出去之前確認它是完整的。這件事在一個 HTTP 請求裡做不到，因為確認的時候，資料早就送出去了。</p>
+<h2>改成背景產檔：按下去先登記，做好再下載</h2>
+<p>做法是把「產生檔案」和「下載檔案」拆成兩件事：</p>
+<figure><img src="fig-5.svg" alt="背景產檔的流程：請求只負責登記與查詢，檔案在背景寫完、確認筆數後才換成正式檔名" loading="lazy"><figcaption>背景產檔的流程：請求只負責登記與查詢，檔案在背景寫完、確認筆數後才換成正式檔名</figcaption></figure>
+<p>三個 API：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 按下「匯出全部」：登記一筆工作就回應，不在這個請求裡產檔</span>
+<span class="n">app</span><span class="p">.</span><span class="n">MapPost</span><span class="p">(</span><span class="s">"/exports"</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="n">HttpContext</span><span class="w"> </span><span class="n">ctx</span><span class="p">,</span><span class="w"> </span><span class="n">ExportJobStore</span><span class="w"> </span><span class="n">store</span><span class="p">,</span><span class="w"> </span><span class="n">Channel</span><span class="o">&lt;</span><span class="kt">int</span><span class="o">&gt;</span><span class="w"> </span><span class="n">queue</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">user</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">Request</span><span class="p">.</span><span class="n">Headers</span><span class="p">[</span><span class="s">"X-User"</span><span class="p">].</span><span class="n">ToString</span><span class="p">();</span><span class="w">   </span><span class="c1">// 示範用；正式環境取登入者</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="p">(</span><span class="n">job</span><span class="p">,</span><span class="w"> </span><span class="n">created</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">CreateOrGetActive</span><span class="p">(</span><span class="n">user</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">created</span><span class="p">)</span><span class="w"> </span><span class="n">queue</span><span class="p">.</span><span class="n">Writer</span><span class="p">.</span><span class="n">TryWrite</span><span class="p">(</span><span class="n">job</span><span class="p">.</span><span class="n">Id</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Accepted</span><span class="p">(</span><span class="s">$"/exports/{job.Id}"</span><span class="p">,</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Id</span><span class="p">,</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Status</span><span class="p">,</span><span class="w"> </span><span class="n">created</span><span class="w"> </span><span class="p">});</span>
+<span class="p">});</span>
+
+<span class="c1">// 前端每隔幾秒查一次進度</span>
+<span class="n">app</span><span class="p">.</span><span class="n">MapGet</span><span class="p">(</span><span class="s">"/exports/{id:int}"</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">HttpContext</span><span class="w"> </span><span class="n">ctx</span><span class="p">,</span><span class="w"> </span><span class="n">ExportJobStore</span><span class="w"> </span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">job</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">Get</span><span class="p">(</span><span class="n">id</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">job</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">UserId</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">Request</span><span class="p">.</span><span class="n">Headers</span><span class="p">[</span><span class="s">"X-User"</span><span class="p">].</span><span class="n">ToString</span><span class="p">())</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">NotFound</span><span class="p">();</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">percent</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">TotalRows</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Rows</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">100</span><span class="w"> </span><span class="o">/</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">TotalRows</span><span class="p">;</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Ok</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Id</span><span class="p">,</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Status</span><span class="p">,</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Rows</span><span class="p">,</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">TotalRows</span><span class="p">,</span><span class="w"> </span><span class="n">percent</span><span class="p">,</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Attempts</span><span class="p">,</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Error</span><span class="w"> </span><span class="p">});</span>
+<span class="p">});</span>
+
+<span class="c1">// 完成後下載：直接從檔案串流，不讀進記憶體</span>
+<span class="n">app</span><span class="p">.</span><span class="n">MapGet</span><span class="p">(</span><span class="s">"/exports/{id:int}/file"</span><span class="p">,</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">id</span><span class="p">,</span><span class="w"> </span><span class="n">HttpContext</span><span class="w"> </span><span class="n">ctx</span><span class="p">,</span><span class="w"> </span><span class="n">ExportJobStore</span><span class="w"> </span><span class="n">store</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">job</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">Get</span><span class="p">(</span><span class="n">id</span><span class="p">);</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">job</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">UserId</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">ctx</span><span class="p">.</span><span class="n">Request</span><span class="p">.</span><span class="n">Headers</span><span class="p">[</span><span class="s">"X-User"</span><span class="p">].</span><span class="n">ToString</span><span class="p">())</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">NotFound</span><span class="p">();</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">job</span><span class="p">.</span><span class="n">Status</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="s">"完成"</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Conflict</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Status</span><span class="w"> </span><span class="p">});</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">File</span><span class="p">(</span><span class="n">Path</span><span class="p">.</span><span class="n">GetFullPath</span><span class="p">(</span><span class="n">job</span><span class="p">.</span><span class="n">FilePath</span><span class="o">!</span><span class="p">),</span><span class="w"> </span><span class="s">"text/csv; charset=utf-8"</span><span class="p">,</span><span class="w"> </span><span class="s">$"orders-{id}.csv"</span><span class="p">);</span>
+<span class="p">});</span>
+</code></pre></div>
+
+<p><code>CreateOrGetActive</code> 在同一把鎖裡檢查「這個人是不是已經有排隊中或產檔中的工作」，有就回傳那一筆，沒有才新增，所以連按幾次都只會有一份。查進度和下載都會比對工作是不是這個人的，不是就回 404，避免別人改網址裡的編號就拿到檔案。</p>
+<p>背景程式的主體（節錄 <code>ExecuteAsync</code> 裡的迴圈，<code>MaxAttempts</code> 是 3）：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 一次只產一個檔：十個人同時按，資料庫也只多一支匯出查詢</span>
+<span class="k">await</span><span class="w"> </span><span class="nf">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">queue</span><span class="p">.</span><span class="n">Reader</span><span class="p">.</span><span class="n">ReadAllAsync</span><span class="p">(</span><span class="n">stoppingToken</span><span class="p">))</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">job</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">Get</span><span class="p">(</span><span class="n">id</span><span class="p">)</span><span class="o">!</span><span class="p">;</span>
+<span class="w">    </span><span class="n">job</span><span class="p">.</span><span class="n">Attempts</span><span class="o">++</span><span class="p">;</span>
+<span class="w">    </span><span class="n">job</span><span class="p">.</span><span class="n">Status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"產檔中"</span><span class="p">;</span>
+<span class="w">    </span><span class="n">job</span><span class="p">.</span><span class="n">Rows</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">tmp</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Path</span><span class="p">.</span><span class="n">Combine</span><span class="p">(</span><span class="n">Dir</span><span class="p">,</span><span class="w"> </span><span class="s">$"{id}.csv.tmp"</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">final</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Path</span><span class="p">.</span><span class="n">Combine</span><span class="p">(</span><span class="n">Dir</span><span class="p">,</span><span class="w"> </span><span class="s">$"{id}.csv"</span><span class="p">);</span>
+<span class="w">    </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"[背景] #{id} 第 {job.Attempts} 次開始"</span><span class="p">);</span>
+<span class="w">    </span><span class="k">try</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">maxId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">src</span><span class="p">.</span><span class="n">MaxId</span><span class="p">();</span>
+<span class="w">        </span><span class="n">job</span><span class="p">.</span><span class="n">TotalRows</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">src</span><span class="p">.</span><span class="n">Count</span><span class="p">(</span><span class="n">maxId</span><span class="p">);</span>
+<span class="w">        </span><span class="k">await</span><span class="w"> </span><span class="nf">using</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">fs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">FileStream</span><span class="p">(</span><span class="n">tmp</span><span class="p">,</span><span class="w"> </span><span class="n">FileMode</span><span class="p">.</span><span class="n">Create</span><span class="p">))</span>
+<span class="w">        </span><span class="k">await</span><span class="w"> </span><span class="nf">using</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">w</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">StreamWriter</span><span class="p">(</span><span class="n">fs</span><span class="p">,</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">UTF8Encoding</span><span class="p">(</span><span class="k">true</span><span class="p">),</span><span class="w"> </span><span class="mi">64</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1024</span><span class="p">))</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="k">await</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">WriteLineAsync</span><span class="p">(</span><span class="n">Csv</span><span class="p">.</span><span class="n">Header</span><span class="p">);</span>
+<span class="w">            </span><span class="kt">long</span><span class="w"> </span><span class="n">last</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">            </span><span class="k">while</span><span class="w"> </span><span class="p">(</span><span class="k">true</span><span class="p">)</span>
+<span class="w">            </span><span class="p">{</span>
+<span class="w">                </span><span class="kt">var</span><span class="w"> </span><span class="n">batch</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">src</span><span class="p">.</span><span class="n">GetBatchAsync</span><span class="p">(</span><span class="n">last</span><span class="p">,</span><span class="w"> </span><span class="n">maxId</span><span class="p">,</span><span class="w"> </span><span class="mi">1000</span><span class="p">,</span><span class="w"> </span><span class="n">stoppingToken</span><span class="p">);</span>
+<span class="w">                </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">batch</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="k">break</span><span class="p">;</span>
+<span class="w">                </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">batch</span><span class="p">)</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="n">w</span><span class="p">.</span><span class="n">WriteLineAsync</span><span class="p">(</span><span class="n">Csv</span><span class="p">.</span><span class="n">Line</span><span class="p">(</span><span class="n">o</span><span class="p">));</span>
+<span class="w">                </span><span class="n">last</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">batch</span><span class="p">[</span><span class="o">^</span><span class="mi">1</span><span class="p">].</span><span class="n">Id</span><span class="p">;</span>
+<span class="w">                </span><span class="n">job</span><span class="p">.</span><span class="n">Rows</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="n">batch</span><span class="p">.</span><span class="n">Count</span><span class="p">;</span>
+<span class="w">            </span><span class="p">}</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">job</span><span class="p">.</span><span class="n">Rows</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">TotalRows</span><span class="p">)</span>
+<span class="w">            </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">InvalidOperationException</span><span class="p">(</span><span class="s">$"筆數不符：寫入 {job.Rows}，開始時是 {job.TotalRows}"</span><span class="p">);</span>
+<span class="w">        </span><span class="n">File</span><span class="p">.</span><span class="n">Move</span><span class="p">(</span><span class="n">tmp</span><span class="p">,</span><span class="w"> </span><span class="n">final</span><span class="p">,</span><span class="w"> </span><span class="n">overwrite</span><span class="p">:</span><span class="w"> </span><span class="k">true</span><span class="p">);</span><span class="w">       </span><span class="c1">// 寫完整才換成正式檔名</span>
+<span class="w">        </span><span class="n">job</span><span class="p">.</span><span class="n">FilePath</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">final</span><span class="p">;</span>
+<span class="w">        </span><span class="n">job</span><span class="p">.</span><span class="n">Status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"完成"</span><span class="p">;</span>
+<span class="w">        </span><span class="n">job</span><span class="p">.</span><span class="n">Error</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">null</span><span class="p">;</span>
+<span class="w">        </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"[背景] #{id} 完成：{job.Rows:N0} 筆"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">Exception</span><span class="w"> </span><span class="n">ex</span><span class="p">)</span><span class="w"> </span><span class="k">when</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">stoppingToken</span><span class="p">.</span><span class="n">IsCancellationRequested</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">File</span><span class="p">.</span><span class="n">Delete</span><span class="p">(</span><span class="n">tmp</span><span class="p">);</span><span class="w">                              </span><span class="c1">// 寫到一半的檔案不留</span>
+<span class="w">        </span><span class="n">job</span><span class="p">.</span><span class="n">Error</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ex</span><span class="p">.</span><span class="n">Message</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">job</span><span class="p">.</span><span class="n">Attempts</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">MaxAttempts</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">job</span><span class="p">.</span><span class="n">Status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"排隊中"</span><span class="p">;</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">delay</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromSeconds</span><span class="p">(</span><span class="mi">2</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">job</span><span class="p">.</span><span class="n">Attempts</span><span class="p">);</span>
+<span class="w">            </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"[背景] #{id} 失敗：{ex.Message}，{delay.TotalSeconds} 秒後重試"</span><span class="p">);</span>
+<span class="w">            </span><span class="n">_</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Task</span><span class="p">.</span><span class="n">Delay</span><span class="p">(</span><span class="n">delay</span><span class="p">,</span><span class="w"> </span><span class="n">stoppingToken</span><span class="p">).</span><span class="n">ContinueWith</span><span class="p">(</span><span class="n">_</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">queue</span><span class="p">.</span><span class="n">Writer</span><span class="p">.</span><span class="n">TryWrite</span><span class="p">(</span><span class="n">id</span><span class="p">));</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">else</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">job</span><span class="p">.</span><span class="n">Status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"失敗"</span><span class="p">;</span>
+<span class="w">            </span><span class="n">Log</span><span class="p">.</span><span class="n">Write</span><span class="p">(</span><span class="s">$"[背景] #{id} 已試 {MaxAttempts} 次，標記失敗：{ex.Message}"</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>和串流版比，多了三個在請求裡做不到的檢查：開始時用 <code>COUNT(*) WHERE id &lt;= @maxId</code> 記下應該有幾筆，寫完後比對；比對通過才把 <code>.tmp</code> 改成正式檔名；出錯就刪掉 <code>.tmp</code>，等一下從頭再做一次。匯出只讀不寫，從頭重做不會弄髒資料，比記住做到哪一批再接著寫簡單得多。如果匯出途中有訂單被刪除，筆數會對不上，這裡選擇讓它重試、最後標記失敗，寧可多做一次，也不要交出筆數不明的檔案。</p>
+<h2>結果：連按四次只有一份，第一次失敗自動重試</h2>
+<p>用同樣的 200 MB 堆積上限，讓第 120 批在第一次執行時逾時（<code>FAIL_ONCE=1</code>），模擬會計連按四次、每 2 秒查一次進度、最後下載，再換另一個帳號下載同一個編號：</p>
+<figure><img src="fig-6.png" alt="實際執行結果：四次按下都拿到同一筆工作 #1；第一次在 11.9 萬筆時逾時，2 秒後自動重來，第二次寫完 30 萬筆；筆數相符才開放下載，別人來下載回 404" loading="lazy"><figcaption>實際執行結果：四次按下都拿到同一筆工作 #1；第一次在 11.9 萬筆時逾時，2 秒後自動重來，第二次寫完 30 萬筆；筆數相符才開放下載，別人來下載回 404</figcaption></figure>
+<p>（節錄：進度查詢省略了 <code>"id":1</code>、<code>"totalRows":300000</code> 與部分時間點，<code>…</code> 是第一次失敗的原因，重試期間會一直帶著，直到完成才清空。）</p>
+<p>進度回到 23% 是因為第二次從頭寫，前端顯示時可以把「第幾次」一起秀出來，使用者才不會以為進度倒退是壞掉。</p>
+<h2>還沒做、上線前要補的</h2>
+<p>上面的示範有幾個地方是為了好讀而簡化的，正式環境要補上（以下都沒有在本文執行）：</p>
+<ul>
+<li><strong>工作紀錄要放資料表。</strong> 示範放在記憶體，程式一重啟就全部消失；放進資料表，重啟後才知道哪些工作做到一半。做到一半的工作怎麼接回來，〈<a href="https://hn83320589.github.io/wenda-studio/blog/background-service-graceful-stop/">每次上新版，就有十幾位客人收到兩封出貨簡訊</a>〉寫過租約的做法。</li>
+<li><strong>檔案要定期清。</strong> 每天刪掉超過保存期限的匯出檔，不然磁碟會被匯出檔慢慢塞滿。</li>
+<li><strong>多台主機時，檔案要放共用的位置。</strong> 背景程式在 A 台產檔、使用者的下載請求被分到 B 台，就會找不到檔案。</li>
+<li><strong>先問「全部」是不是真的要全部。</strong> Excel 一個工作表最多 1,048,576 列，超過的部分打開時就看不到。會計要的常常是「某個月」或「某個狀態」，匯出畫面先給篩選條件，大部分的量就不見了。</li>
+</ul>
+<h2>怎麼選</h2>
+<table>
+<thead>
+<tr>
+<th>匯出的特性</th>
+<th>建議做法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>筆數少，幾秒內完成</td>
+<td>一次載入也可以，但記得量一次會不會長大</td>
+</tr>
+<tr>
+<td>可能超過代理逾時、會吃記憶體，失敗重按就好</td>
+<td>分批串流，傳 <code>RequestAborted</code>，例外不要吞</td>
+</tr>
+<tr>
+<td>要拿去對帳或交給別人、使用者會離開頁面、很多人會同時按</td>
+<td>背景產檔，確認筆數後才開放下載</td>
+</tr>
+</tbody>
+</table>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>504 是代理在說「我等不到下一段資料」。</strong> <code>proxy_read_timeout</code> 算的是兩次讀取之間的間隔，先送出資料就不會被切斷；拉長逾時只是把等待藏起來。</li>
+<li><strong>一次載入的記憶體跟著資料量走。</strong> 示範裡多吃的記憶體約是檔案的 10～11 倍，有記憶體上限時，30 萬筆就 OutOfMemoryException。</li>
+<li><strong>看記憶體數字要分清楚「還在用」和「還沒回收」。</strong> Server GC 在記憶體充足時可以整段匯出都不回收，峰值高不代表有洩漏。</li>
+<li><strong>連線斷了就該停手。</strong> 把 <code>HttpContext.RequestAborted</code> 傳到每一次查詢，使用者關掉分頁，伺服器就不會繼續做白工。</li>
+<li><strong>串流送出 200 之後，錯誤只能用中斷連線來表達。</strong> 例外吞掉的話，半份檔案看起來和完整的一樣。</li>
+<li><strong>要交給別人的檔案，在背景產好、核對筆數，再開放下載。</strong> 寫到 <code>.tmp</code>、筆數相符才改名、失敗刪檔重試、同一人同時只能有一份。</li>
+</ul>
+<p>如果你的後台也有一按就轉圈、逾時、或匯出時整個系統變慢的功能，問達工作室可以先量出它在不同資料量下的時間和記憶體，再依用途改成分批串流或背景產檔，讓資料變多之後也撐得住。</p>
+<blockquote>
+<p>本文的示範程式、量測腳本、nginx 代理測試、中斷與出錯測試、背景產檔流程都在 Ubuntu 24.04 沙盒（.NET SDK 8.0.134、nginx 1.24.0）實際執行過，文中的程式碼與執行時相同，輸出為實際輸出或其節錄，數字未更動；伺服器紀錄只保留本文相關的行，nginx error.log 刪去了程序編號與 client、server、upstream、host 欄位。資料庫是依編號產生訂單的假類別（每 1,000 筆固定延遲 20 毫秒），所以時間的絕對值不代表任何真實資料庫；記憶體限制用 <code>DOTNET_GCHeapHardLimit</code> 模擬，容器記憶體上限 75% 的預設值與 nginx <code>proxy_read_timeout</code> 的定義取自官方文件，沒有用 Docker 驗證。每次執行的時間會有些微差異，例如原本的寫法 OutOfMemoryException 發生的位置，另一次是在 <code>StringBuilder.ToString()</code>。「還沒做、上線前要補的」一節與 Excel 列數上限沒有在本文執行。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
