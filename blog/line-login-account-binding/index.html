@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LINE 登入上線兩個月，17 位老客人多了一個新帳號，點數還留在舊的：串 LINE Login 之前，先想好綁定、重複帳號和解除綁定｜問達工作室</title>
+<meta name="description" content="會員系統加上 LINE 登入後，「找不到綁定就建新帳號」讓老客人的點數和訂單分散在兩個帳號；改成「輸入電話就綁定」又讓知道電話的人能登入別人的帳號。這篇用示範情境把三種寫法並排執行，說明 LINE 登入回來之後拿得到什麼、綁定既有帳號為什麼要先證明、兩個唯一鍵怎麼擋住綁錯、解除綁定的限制，以及已經重複的帳號怎麼找出來、等客人驗證後再合併。C# 程式以 .NET 8、SQL 以 MariaDB 10.11 在沙盒實際執行過。">
+<meta property="og:title" content="LINE 登入上線兩個月，17 位老客人多了一個新帳號，點數還留在舊的：串 LINE Login 之前，先想好綁定、重複帳號和解除綁定｜問達工作室">
+<meta property="og:description" content="會員系統加上 LINE 登入後，「找不到綁定就建新帳號」讓老客人的點數和訂單分散在兩個帳號；改成「輸入電話就綁定」又讓知道電話的人能登入別人的帳號。這篇用示範情境把三種寫法並排執行，說明 LINE 登入回來之後拿得到什麼、綁定既有帳號為什麼要先證明、兩個唯一鍵怎麼擋住綁錯、解除綁定的限制，以及已經重複的帳號怎麼找出來、等客人驗證後再合併。C# 程式以 .NET 8、SQL 以 MariaDB 10.11 在沙盒實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/line-login-account-binding/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>LINE 登入上線兩個月，17 位老客人多了一個新帳號，點數還留在舊的：串 LINE Login 之前，先想好綁定、重複帳號和解除綁定</h1>
+<div class="meta"><span>2026-12-30</span><span>開發實作</span></div>
+<p>一家賣咖啡豆的網路小店，會員原本用電話加密碼登入，買東西會累積點數。11 月 1 日，網站加上「用 LINE 登入」，客人不用再記密碼，註冊數馬上多了起來。</p>
+<p>到了 12 月底，客服陸續接到同一種電話：「我買了兩年，點數怎麼只剩 15 點？」查下去才發現，客人用 LINE 登入時，系統找不到這個 LINE 綁過誰，就直接開了一個新帳號。舊帳號上的 320 點還在，只是再也沒人登入它。</p>
+<p>後台盤點的結果是：兩個月內多了 46 個只有 LINE 登入的帳號，其中 30 個在結帳時填了電話，這 30 個裡有 17 個和舊會員的電話一樣。這 17 組舊帳號上合計還有 3,820 點，新帳號上已經有 23 張訂單。另外 16 個帳號從沒填過電話，連「可能是誰」都對不出來。</p>
+<p>有人提議：「那就讓客人用 LINE 登入後輸入電話，對到舊會員就自動綁起來。」這個做法能解決重複帳號，卻開了另一個洞。</p>
+<p>以下的店家、姓名、電話、LINE user ID、日期都是虛構的示範情境。C# 程式在 Ubuntu 24.04 沙盒以 .NET 8（SDK 8.0.134）實際執行；SQL 在同一個沙盒的 MariaDB 10.11.14 實際執行。LINE 平台本身沒有串接（沙盒沒有 LINE Login channel），「LINE 登入回來」這一步用一個已經驗證過的 user ID 代替，下面會說明對應關係。</p>
+<h2>先弄清楚：LINE 登入回來之後，你手上有什麼</h2>
+<p>依 LINE 官方文件，後端驗證 ID token 之後拿到的是：</p>
+<ul>
+<li><code>sub</code>：這位使用者的 user ID，文件範例長這樣：<code>U1234567890abcdef1234567890abcdef</code></li>
+<li><code>name</code>、<code>picture</code>：要求 <code>profile</code> scope 才有</li>
+<li><code>email</code>：要先在 LINE Developers Console 申請 Email 權限（要上傳說明收集用途的畫面截圖），要求 <code>email</code> scope，而且使用者同意才拿得到</li>
+</ul>
+<p>電話、生日、地址這些，文件寫明要另外申請 LINE Profile+，這是給企業用戶的選項。一般小店家串 LINE Login，能穩定拿到的只有 user ID 和顯示名稱。</p>
+<p>所以「LINE 登入回來」的那一刻，系統只知道「這是某一個 LINE 使用者」，完全不知道他是不是老客人。接下來怎麼做，就是三種寫法的差別。</p>
+<h2>示範程式：三種寫法，同一組會員</h2>
+<p>示範程式用記憶體裡的兩個 <code>Dictionary</code> 代替資料表 <code>member_logins</code> 的兩個唯一鍵，後面會換成真的資料表：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 會員與登入方式。member_logins 的兩個唯一鍵，用兩個 Dictionary 模擬</span>
+<span class="k">public</span><span class="w"> </span><span class="k">record</span><span class="w"> </span><span class="nf">Member</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Id</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Name</span><span class="p">,</span><span class="w"> </span><span class="kt">string?</span><span class="w"> </span><span class="n">Phone</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">Points</span><span class="p">,</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="n">HasPassword</span><span class="p">);</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">Store</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">Member</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Members</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">get</span><span class="p">;</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">();</span>
+
+<span class="w">    </span><span class="c1">// uq_login_provider_user (provider, provider_user_id)：一個 LINE 帳號只能綁一位會員</span>
+<span class="w">    </span><span class="k">readonly</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Provider</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">UserId</span><span class="p">),</span><span class="w"> </span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">_byProviderUser</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">();</span>
+<span class="w">    </span><span class="c1">// uq_login_member_provider (member_id, provider)：一位會員只能綁一個 LINE 帳號</span>
+<span class="w">    </span><span class="k">readonly</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">MemberId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Provider</span><span class="p">),</span><span class="w"> </span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">_byMemberProvider</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">();</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">void</span><span class="w"> </span><span class="nf">AddLogin</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">memberId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">provider</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">userId</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">_byProviderUser</span><span class="p">.</span><span class="n">ContainsKey</span><span class="p">((</span><span class="n">provider</span><span class="p">,</span><span class="w"> </span><span class="n">userId</span><span class="p">)))</span>
+<span class="w">            </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">DuplicateKeyException</span><span class="p">(</span><span class="s">"uq_login_provider_user"</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">_byMemberProvider</span><span class="p">.</span><span class="n">ContainsKey</span><span class="p">((</span><span class="n">memberId</span><span class="p">,</span><span class="w"> </span><span class="n">provider</span><span class="p">)))</span>
+<span class="w">            </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">DuplicateKeyException</span><span class="p">(</span><span class="s">"uq_login_member_provider"</span><span class="p">);</span>
+<span class="w">        </span><span class="n">_byProviderUser</span><span class="p">[(</span><span class="n">provider</span><span class="p">,</span><span class="w"> </span><span class="n">userId</span><span class="p">)]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">memberId</span><span class="p">;</span>
+<span class="w">        </span><span class="n">_byMemberProvider</span><span class="p">[(</span><span class="n">memberId</span><span class="p">,</span><span class="w"> </span><span class="n">provider</span><span class="p">)]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">userId</span><span class="p">;</span>
+<span class="w">        </span><span class="n">AuditLog</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="s">$"bind   {memberId} {provider} {userId}"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="c1">// 這位會員還剩幾種登入方式（密碼算一種，每個第三方登入算一種）</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">LoginMethodCount</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">memberId</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">        </span><span class="p">(</span><span class="n">Get</span><span class="p">(</span><span class="n">memberId</span><span class="p">).</span><span class="n">HasPassword</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">_byMemberProvider</span><span class="p">.</span><span class="n">Keys</span><span class="p">.</span><span class="n">Count</span><span class="p">(</span><span class="n">k</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">k</span><span class="p">.</span><span class="n">MemberId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">memberId</span><span class="p">);</span>
+
+<span class="w">    </span><span class="c1">// …（查詢、建立會員、解除綁定等方法略）</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>寫法 A 是很多教學範例的做法，寫法 B 是上面那個提議：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 寫法 A：找不到綁定就建立新會員</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">AutoCreateLogin</span><span class="p">(</span><span class="n">Store</span><span class="w"> </span><span class="n">store</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">Login</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">displayName</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">memberId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">FindMemberIdByLogin</span><span class="p">(</span><span class="s">"line"</span><span class="p">,</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">memberId</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">$"找到綁定，登入 {memberId}"</span><span class="p">;</span>
+
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">CreateMember</span><span class="p">(</span><span class="n">displayName</span><span class="p">,</span><span class="w"> </span><span class="n">phone</span><span class="p">:</span><span class="w"> </span><span class="k">null</span><span class="p">,</span><span class="w"> </span><span class="n">hasPassword</span><span class="p">:</span><span class="w"> </span><span class="k">false</span><span class="p">);</span>
+<span class="w">        </span><span class="n">store</span><span class="p">.</span><span class="n">AddLogin</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Id</span><span class="p">,</span><span class="w"> </span><span class="s">"line"</span><span class="p">,</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="s">$"找不到綁定，建立新會員 {m.Id}（點數 {m.Points}）"</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="c1">// 寫法 B：請客人輸入電話，對到就直接綁定</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">PhoneMatchLogin</span><span class="p">(</span><span class="n">Store</span><span class="w"> </span><span class="n">store</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">BindByPhone</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">phone</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">FindByPhone</span><span class="p">(</span><span class="n">phone</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">m</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="k">null</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"查無此電話"</span><span class="p">;</span>
+<span class="w">        </span><span class="n">store</span><span class="p">.</span><span class="n">AddLogin</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Id</span><span class="p">,</span><span class="w"> </span><span class="s">"line"</span><span class="p">,</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="s">$"綁定 {m.Id} {m.Name}，登入成功（點數 {m.Points:N0}）"</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>會員資料只有兩位：M001 王小明（電話 0900-000-111，320 點）和 M002 陳太太（電話 0900-000-222，1,150 點），兩位都有設定密碼。<code>lineUserId</code> 代表後端驗證 ID token 之後拿到的 <code>sub</code>。</p>
+<figure><img src="fig-1.png" alt="實際執行結果：寫法 A 讓王小明多了一個 0 點的帳號；寫法 B 讓知道電話的人直接登入陳太太的帳號" loading="lazy"><figcaption>實際執行結果：寫法 A 讓王小明多了一個 0 點的帳號；寫法 B 讓知道電話的人直接登入陳太太的帳號</figcaption></figure>
+<h2>寫法 A 的問題：每一位老客人都會被當成新客人</h2>
+<p>寫法 A 本身沒有 bug，它做的就是程式寫的事：沒看過這個 LINE，就當成新會員。問題在於，上線 LINE 登入那天，所有老客人的 LINE 都是「沒看過的」。</p>
+<p>而且第二次登入時，系統找到的是 M003。從此王小明每次用 LINE 登入都進 M003，M001 的點數和訂單紀錄就這樣被留在原地。客人自己通常不會發現，直到哪天想用點數折抵。</p>
+<p>開頭那份盤點，就是在寫法 A 跑了兩個月之後的資料上查出來的（資料是程式產生的虛構資料：120 位舊會員，11 月起新增 46 個 LINE 帳號）：</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- 只有 LINE 登入的帳號，結帳時填的電話和比它早建立的會員相同</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">line_member</span><span class="p">,</span><span class="w"> </span><span class="nb">DATE</span><span class="p">(</span><span class="n">n</span><span class="p">.</span><span class="n">created_at</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">created</span><span class="p">,</span>
+<span class="w">       </span><span class="n">o</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">old_member</span><span class="p">,</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">points</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">old_points</span><span class="p">,</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">points</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">new_points</span><span class="p">,</span>
+<span class="w">       </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">member_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">id</span><span class="p">)</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">new_orders</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="n">n</span>
+<span class="k">JOIN</span><span class="w"> </span><span class="n">member_logins</span><span class="w"> </span><span class="n">l</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">l</span><span class="p">.</span><span class="n">member_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">l</span><span class="p">.</span><span class="n">provider</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'line'</span>
+<span class="k">JOIN</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">phone</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">phone</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">id</span>
+<span class="w">             </span><span class="k">AND</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">created_at</span><span class="w"> </span><span class="o">&lt;</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">created_at</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">merged_into</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">password_hash</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">merged_into</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">created_at</span><span class="p">;</span>
+</code></pre></div>
+
+<figure><img src="fig-2.png" alt="實際執行結果（節錄）：46 個只有 LINE 的帳號，16 個沒填電話；有填的 30 個裡，17 個和舊會員同一支電話（17 列只列出前 8 列）" loading="lazy"><figcaption>實際執行結果（節錄）：46 個只有 LINE 的帳號，16 個沒填電話；有填的 30 個裡，17 個和舊會員同一支電話（17 列只列出前 8 列）</figcaption></figure>
+<p>查詢結果共 17 列，<code>old_points</code> 加起來是 3,820 點，<code>new_orders</code> 加起來是 23 張，開頭的數字就是這樣來的。</p>
+<p>要注意這只是<strong>候選名單</strong>。同一支電話不一定是同一個人，家裡共用一支市話或手機的情況很常見。另外 16 個沒填電話的帳號，這個查詢根本找不到。</p>
+<h2>寫法 B 的問題：電話是大家都知道的資訊</h2>
+<p>寫法 B 解決了重複帳號：王小明輸入自己的電話，就綁回 M001。但同一段程式也讓「另一個 LINE」輸入陳太太的電話，直接登入一個有 1,150 點的帳號，還看得到她的訂單、地址。</p>
+<p>電話印在名片上、寫在出貨單上、親戚朋友都知道。寫法 B 等於把「知道電話」當成密碼。改用 Email 比對也一樣：Email 一樣是別人可能知道的資訊，而且前面提過，LINE 給不給 Email 要看權限申請和使用者同意，不是每次都拿得到。</p>
+<p>不管是電話還是 Email，對到既有會員時能做的只有一件事：<strong>提示</strong>客人「你可能已經是會員」，然後請他證明那個帳號是他的。</p>
+<h2>寫法 C：找不到綁定就問，要綁既有帳號先證明</h2>
+<p>寫法 C 把「找不到綁定」拆成兩條路，讓客人自己選。選「我已經是會員」時，驗證碼寄到<strong>資料庫裡那個會員的電話</strong>，收得到簡訊的人才綁得上：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 寫法 C：找不到綁定時讓客人選；要綁既有帳號，先證明帳號是自己的</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">VerifiedBindLogin</span><span class="p">(</span><span class="n">Store</span><span class="w"> </span><span class="n">store</span><span class="p">,</span><span class="w"> </span><span class="n">FakeSms</span><span class="w"> </span><span class="n">sms</span><span class="p">,</span><span class="w"> </span><span class="n">Random</span><span class="w"> </span><span class="n">rng</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">const</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">MaxAttempts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">5</span><span class="p">;</span>
+<span class="w">    </span><span class="k">static</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">TimeSpan</span><span class="w"> </span><span class="n">CodeLifetime</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">TimeSpan</span><span class="p">.</span><span class="n">FromMinutes</span><span class="p">(</span><span class="mi">10</span><span class="p">);</span>
+
+<span class="w">    </span><span class="k">record</span><span class="w"> </span><span class="nf">Pending</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">MemberId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Code</span><span class="p">,</span><span class="w"> </span><span class="n">DateTime</span><span class="w"> </span><span class="n">ExpiresAt</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">Attempts</span><span class="p">);</span>
+<span class="w">    </span><span class="k">readonly</span><span class="w"> </span><span class="n">Dictionary</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="n">Pending</span><span class="o">&gt;</span><span class="w"> </span><span class="n">_pending</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="p">();</span><span class="w">   </span><span class="c1">// key：lineUserId</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">Login</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">memberId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">FindMemberIdByLogin</span><span class="p">(</span><span class="s">"line"</span><span class="p">,</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">memberId</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span>
+<span class="w">            </span><span class="o">?</span><span class="w"> </span><span class="s">$"找到綁定，登入 {memberId}"</span>
+<span class="w">            </span><span class="p">:</span><span class="w"> </span><span class="s">"找不到綁定 → 顯示「第一次來」／「我已經是會員」"</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="c1">// 「第一次來」：才建立新會員</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">CreateNew</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">displayName</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">store</span><span class="p">.</span><span class="n">FindMemberIdByLogin</span><span class="p">(</span><span class="s">"line"</span><span class="p">,</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">)</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span><span class="p">)</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="s">"拒絕：這個 LINE 已經綁定其他會員"</span><span class="p">;</span><span class="w">       </span><span class="c1">// 例如按了上一頁又按一次「第一次來」</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">CreateMember</span><span class="p">(</span><span class="n">displayName</span><span class="p">,</span><span class="w"> </span><span class="n">phone</span><span class="p">:</span><span class="w"> </span><span class="k">null</span><span class="p">,</span><span class="w"> </span><span class="n">hasPassword</span><span class="p">:</span><span class="w"> </span><span class="k">false</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="nf">Bind</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Id</span><span class="p">,</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">,</span><span class="w"> </span><span class="s">$"建立新會員 {m.Id}，只有 LINE 登入"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="c1">// 「我已經是會員」：輸入電話，驗證碼寄到「資料庫裡那支電話」</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">StartBind</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">phone</span><span class="p">,</span><span class="w"> </span><span class="n">DateTime</span><span class="w"> </span><span class="n">now</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">m</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">store</span><span class="p">.</span><span class="n">FindByPhone</span><span class="p">(</span><span class="n">phone</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">m</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">code</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">rng</span><span class="p">.</span><span class="n">Next</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="n">_000_000</span><span class="p">).</span><span class="n">ToString</span><span class="p">(</span><span class="s">"000000"</span><span class="p">);</span>
+<span class="w">            </span><span class="n">_pending</span><span class="p">[</span><span class="n">lineUserId</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Pending</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Id</span><span class="p">,</span><span class="w"> </span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">now</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">CodeLifetime</span><span class="p">,</span><span class="w"> </span><span class="mi">0</span><span class="p">);</span>
+<span class="w">            </span><span class="n">sms</span><span class="p">.</span><span class="n">Send</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">Phone</span><span class="o">!</span><span class="p">,</span><span class="w"> </span><span class="s">$"驗證碼 {code}，10 分鐘內有效"</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="c1">// 有沒有這支電話，回覆都一樣，避免被拿來試哪些電話是會員</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="s">"如果這支電話是會員，驗證碼已寄出"</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">ConfirmBind</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">code</span><span class="p">,</span><span class="w"> </span><span class="n">DateTime</span><span class="w"> </span><span class="n">now</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">_pending</span><span class="p">.</span><span class="n">TryGetValue</span><span class="p">(</span><span class="n">lineUserId</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="kt">var</span><span class="w"> </span><span class="n">p</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"沒有進行中的綁定"</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">now</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">ExpiresAt</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_pending</span><span class="p">.</span><span class="n">Remove</span><span class="p">(</span><span class="n">lineUserId</span><span class="p">);</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"驗證碼已過期，請重新申請"</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">code</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">Code</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">p</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="k">with</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">Attempts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p</span><span class="p">.</span><span class="n">Attempts</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="p">};</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">Attempts</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="n">MaxAttempts</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">_pending</span><span class="p">.</span><span class="n">Remove</span><span class="p">(</span><span class="n">lineUserId</span><span class="p">);</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">$"錯誤 {p.Attempts} 次，這組驗證碼作廢"</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">            </span><span class="n">_pending</span><span class="p">[</span><span class="n">lineUserId</span><span class="p">]</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p</span><span class="p">;</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="s">$"驗證碼錯誤（第 {p.Attempts} 次）"</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="n">_pending</span><span class="p">.</span><span class="n">Remove</span><span class="p">(</span><span class="n">lineUserId</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="nf">Bind</span><span class="p">(</span><span class="n">p</span><span class="p">.</span><span class="n">MemberId</span><span class="p">,</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">,</span><span class="w"> </span><span class="s">$"驗證成功，綁定 {p.MemberId}"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="kt">string</span><span class="w"> </span><span class="nf">Bind</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">memberId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">okMessage</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">try</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="n">store</span><span class="p">.</span><span class="n">AddLogin</span><span class="p">(</span><span class="n">memberId</span><span class="p">,</span><span class="w"> </span><span class="s">"line"</span><span class="p">,</span><span class="w"> </span><span class="n">lineUserId</span><span class="p">);</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="n">okMessage</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">DuplicateKeyException</span><span class="w"> </span><span class="n">e</span><span class="p">)</span><span class="w"> </span><span class="k">when</span><span class="w"> </span><span class="p">(</span><span class="n">e</span><span class="p">.</span><span class="n">Key</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"uq_login_provider_user"</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="s">"拒絕：這個 LINE 已經綁定其他會員"</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">DuplicateKeyException</span><span class="w"> </span><span class="n">e</span><span class="p">)</span><span class="w"> </span><span class="k">when</span><span class="w"> </span><span class="p">(</span><span class="n">e</span><span class="p">.</span><span class="n">Key</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"uq_login_member_provider"</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="s">"拒絕：這位會員已經綁定另一個 LINE，請先解除原本的綁定"</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="c1">// 解除綁定：不能拿掉最後一種登入方式</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">Unbind</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">memberId</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">store</span><span class="p">.</span><span class="n">HasLogin</span><span class="p">(</span><span class="n">memberId</span><span class="p">,</span><span class="w"> </span><span class="s">"line"</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"沒有綁定 LINE"</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">store</span><span class="p">.</span><span class="n">LoginMethodCount</span><span class="p">(</span><span class="n">memberId</span><span class="p">)</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">1</span><span class="p">)</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="s">"拒絕：LINE 是這位會員唯一的登入方式，請先設定密碼"</span><span class="p">;</span>
+<span class="w">        </span><span class="n">store</span><span class="p">.</span><span class="n">RemoveLogin</span><span class="p">(</span><span class="n">memberId</span><span class="p">,</span><span class="w"> </span><span class="s">"line"</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="s">$"已解除 {memberId} 的 LINE 綁定，剩 {store.LoginMethodCount(memberId)} 種登入方式"</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>FakeSms</code> 只記錄簡訊寄到哪支電話、內容是什麼，示範程式從裡面讀出驗證碼，代表「王小明看了自己的手機」。驗證碼用固定種子的 <code>Random</code> 產生，方便重現；正式環境要改用 <code>RandomNumberGenerator</code>。</p>
+<figure><img src="fig-3.png" alt="實際執行結果：收得到簡訊的人才綁得上；猜 5 次就作廢；兩個唯一鍵擋住「一個 LINE 綁兩人」和「一人綁兩個 LINE」" loading="lazy"><figcaption>實際執行結果：收得到簡訊的人才綁得上；猜 5 次就作廢；兩個唯一鍵擋住「一個 LINE 綁兩人」和「一人綁兩個 LINE」</figcaption></figure>
+<p>幾個細節值得逐一看：</p>
+<ul>
+<li><strong>[5] 到 [6.5]</strong>：另一個人輸入陳太太的電話，簡訊寄到陳太太手上，他只能猜。6 位數字猜 5 次就作廢，要硬猜成功的機率很低。示範程式只限制了「每組驗證碼的錯誤次數」，正式上線還要加「同一支電話、同一個 LINE 帳號每小時能申請幾次」，否則對方可以一直重新申請、一直猜，還順便把簡訊費刷上去。這部分示範程式沒有寫。</li>
+<li><strong>[7]</strong>：輸入不存在的電話，回覆和 [5] 一模一樣。如果回「查無此電話」，這個畫面就變成「哪些電話是會員」的查詢工具。</li>
+<li><strong>[10]</strong>：客人按上一頁再按一次「第一次來」，或連點兩下，就會想替同一個 LINE 再開一個帳號。程式先查一次，資料庫的唯一鍵再擋一次（後面的 SQL 會實際撞給你看）。</li>
+<li><strong>[11]、[12]</strong>：王小明換手機時沒有移轉 LINE，重新註冊了一個 LINE 帳號。對系統來說那是另一個 LINE 使用者，user ID 也不一樣。M001 已經綁了舊的 LINE，所以被擋下來。他要先用密碼登入、解除舊的綁定，下一節會跑這一段。</li>
+</ul>
+<p>除了簡訊驗證碼，「用原本的密碼登入一次」也是一種證明方式，而且不花簡訊費；示範程式只寫了簡訊這一種。如果 LINE 有給 Email，而且和某位會員的 Email 相同，可以拿來提示「這個 Email 好像已經是會員，要不要登入原本的帳號綁定？」，一樣不要直接綁。</p>
+<p>整個登入回來之後的判斷，畫成流程是這樣：</p>
+<figure><img src="fig-4.svg" alt="寫法 C：LINE 登入回來之後，只有「找到綁定」才直接登入；其他情況都讓客人選，而且綁既有帳號一定要先證明" loading="lazy"><figcaption>寫法 C：LINE 登入回來之後，只有「找到綁定」才直接登入；其他情況都讓客人選，而且綁既有帳號一定要先證明</figcaption></figure>
+<h2>資料表：兩個唯一鍵把規則交給資料庫</h2>
+<p>示範程式裡的兩個 <code>Dictionary</code>，換成資料表就是兩個唯一鍵。程式裡先查一次是為了給客人看得懂的訊息，真正保證規則的是資料庫：兩個請求同時進來時，程式的「先查」兩邊都會查到「沒有」，只有唯一鍵擋得住。</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">            </span><span class="nb">INT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">name</span><span class="w">          </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">50</span><span class="p">)</span><span class="w">  </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">phone</span><span class="w">         </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span><span class="w">  </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">password_hash</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">255</span><span class="p">)</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">          </span><span class="c1">-- NULL 表示沒有設定密碼</span>
+<span class="w">  </span><span class="n">points</span><span class="w">        </span><span class="nb">INT</span><span class="w">          </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
+<span class="w">  </span><span class="n">merged_into</span><span class="w">   </span><span class="nb">INT</span><span class="w">          </span><span class="k">NULL</span><span class="p">,</span><span class="w">          </span><span class="c1">-- 合併後指向保留的帳號</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w">    </span><span class="n">DATETIME</span><span class="w">     </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="k">KEY</span><span class="w"> </span><span class="n">ix_members_phone</span><span class="w"> </span><span class="p">(</span><span class="n">phone</span><span class="p">)</span>
+<span class="p">);</span>
+
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">member_logins</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">               </span><span class="nb">INT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">member_id</span><span class="w">        </span><span class="nb">INT</span><span class="w">         </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">provider</span><span class="w">         </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">    </span><span class="c1">-- 'line'</span>
+<span class="w">  </span><span class="n">provider_user_id</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">64</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">    </span><span class="c1">-- 後端驗證 ID token 後取得的 sub</span>
+<span class="w">  </span><span class="n">channel_id</span><span class="w">       </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">    </span><span class="c1">-- 從哪個 LINE Login channel 取得</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w">       </span><span class="n">DATETIME</span><span class="w">    </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="k">UNIQUE</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">uq_login_provider_user</span><span class="w">  </span><span class="p">(</span><span class="n">provider</span><span class="p">,</span><span class="w"> </span><span class="n">provider_user_id</span><span class="p">),</span>
+<span class="w">  </span><span class="k">UNIQUE</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">uq_login_member_provider</span><span class="w"> </span><span class="p">(</span><span class="n">member_id</span><span class="p">,</span><span class="w"> </span><span class="n">provider</span><span class="p">),</span>
+<span class="w">  </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">fk_login_member</span><span class="w"> </span><span class="k">FOREIGN</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">member_id</span><span class="p">)</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">members</span><span class="p">(</span><span class="n">id</span><span class="p">)</span>
+<span class="p">);</span>
+
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">member_login_events</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">               </span><span class="nb">INT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">member_id</span><span class="w">        </span><span class="nb">INT</span><span class="w">         </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">action</span><span class="w">           </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">10</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span><span class="w">    </span><span class="c1">-- bind / unbind / merge</span>
+<span class="w">  </span><span class="n">provider</span><span class="w">         </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">provider_user_id</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">64</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">note</span><span class="w">             </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">200</span><span class="p">)</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">created_at</span><span class="w">       </span><span class="n">DATETIME</span><span class="w">    </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>幾個設計上的選擇：</p>
+<ul>
+<li><strong>LINE 的 user ID 不要放在 <code>members</code> 表的欄位裡。</strong> 獨立一張 <code>member_logins</code>，之後加 Google 登入、Apple 登入，就是多一列，不用改 <code>members</code>。</li>
+<li><strong><code>uq_login_member_provider</code> 要不要加，看你的規則。</strong> 本文的規則是「一位會員只綁一個 LINE」，這樣客服查問題時不會遇到「這個帳號到底是哪個 LINE 在登入」。如果你的店允許一個帳號綁多個 LINE（例如夫妻共用一個會員），就拿掉這個唯一鍵，但解除綁定的畫面要讓客人看得出是哪一個。</li>
+<li><strong><code>channel_id</code> 現在看起來多餘</strong>，下面講 provider 時就知道為什麼要存。</li>
+<li><strong>「第一次來」的建立會員和新增綁定，要放在同一個交易裡。</strong> 否則唯一鍵擋下綁定時，會留下一個沒有任何登入方式的空帳號。</li>
+<li><strong><code>member_login_events</code> 只增不改。</strong> 綁定、解除、合併都寫一筆。客人說「我沒有綁過這個 LINE」時，這張表是唯一能回答的地方。</li>
+</ul>
+<h2>解除綁定：不能拿掉最後一種登入方式</h2>
+<p>一位會員可能處在三種狀態，解除綁定時要看他還剩什麼：</p>
+<figure><img src="fig-5.png" alt="帳號的三種狀態：只有 LINE 的帳號不能直接解除，要先補上另一種登入方式" loading="lazy"><figcaption>帳號的三種狀態：只有 LINE 的帳號不能直接解除，要先補上另一種登入方式</figcaption></figure>
+<p>示範程式的解除綁定段落，接在上面寫法 C 的執行之後，同一份資料：</p>
+<div class="hl"><pre><span></span><code>== 解除綁定 ==
+[1] M003 阿華（只有 LINE）解除 LINE → 拒絕：LINE 是這位會員唯一的登入方式，請先設定密碼
+[2] M001 王小明（密碼＋LINE）解除 LINE → 已解除 M001 的 LINE 綁定，剩 1 種登入方式
+[3] 王小明再用舊的 LINE 登入 → 找不到綁定 → 顯示「第一次來」／「我已經是會員」
+[4] 王小明用新的 LINE 申請綁定 M001 → 如果這支電話是會員，驗證碼已寄出 → 驗證成功，綁定 M001
+
+綁定紀錄：
+  bind   M001 line U0ming
+  bind   M003 line U0newbie
+  unbind M001 line U0ming
+  bind   M001 line U0ming2
+會員數 3：M001 王小明 320 點、M002 陳太太 1150 點、M003 阿華 0 點
+</code></pre></div>
+
+<p>[1] 如果放行，阿華的帳號就再也登不進去，點數和訂單變成沒人能用的資料。[2] 到 [4] 是前面王小明換 LINE 的後續：用密碼登入、解除舊的、綁新的，綁定紀錄把整個過程留了下來。</p>
+<p>解除綁定時，本文選擇刪掉 <code>member_logins</code> 那一列，而不是加一個「已解除」欄位。保留那一列的話，唯一鍵還在，這個 LINE 就永遠不能綁到別的帳號；歷史交給 <code>member_login_events</code> 就好。</p>
+<h2>已經重複的帳號：先找候選，等客人自己來驗證再合併</h2>
+<p>回到開頭那 17 組。電話相同只是候選，不能後台直接合併：萬一 158 號其實是 63 號會員的女兒，合併等於把她的訂單、地址交給媽媽的帳號。</p>
+<p>比較穩當的做法是：在「只有 LINE」的帳號登入後，顯示一行「如果你原本就是會員，可以在這裡把舊帳號的點數和訂單合併過來」，客人點下去，走和寫法 C 一樣的驗證（驗證碼寄到舊帳號的電話，或用舊帳號的密碼登入）。驗證通過，才執行合併。那 16 個沒填電話的帳號，也只能靠這個入口找回舊帳號。</p>
+<p>合併本身要在一個交易裡做完，任何一步失敗就全部退回：</p>
+<div class="hl"><pre><span></span><code><span class="k">DELIMITER</span><span class="w"> </span><span class="o">//</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">PROCEDURE</span><span class="w"> </span><span class="n">merge_line_member</span><span class="p">(</span><span class="k">IN</span><span class="w"> </span><span class="n">p_old</span><span class="w"> </span><span class="nb">INT</span><span class="p">,</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="n">p_new</span><span class="w"> </span><span class="nb">INT</span><span class="p">,</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="n">p_note</span><span class="w"> </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">200</span><span class="p">))</span>
+<span class="k">BEGIN</span>
+<span class="w">  </span><span class="k">DECLARE</span><span class="w"> </span><span class="n">EXIT</span><span class="w"> </span><span class="k">HANDLER</span><span class="w"> </span><span class="k">FOR</span><span class="w"> </span><span class="k">SQLEXCEPTION</span>
+<span class="w">  </span><span class="k">BEGIN</span>
+<span class="w">    </span><span class="k">ROLLBACK</span><span class="p">;</span>
+<span class="w">    </span><span class="n">RESIGNAL</span><span class="p">;</span><span class="w">                      </span><span class="c1">-- 原本的錯誤照樣丟回去</span>
+<span class="w">  </span><span class="k">END</span><span class="p">;</span>
+
+<span class="w">  </span><span class="k">START</span><span class="w"> </span><span class="k">TRANSACTION</span><span class="p">;</span>
+<span class="w">  </span><span class="c1">-- 鎖住兩個帳號，確認都還沒被合併過</span>
+<span class="w">  </span><span class="k">IF</span><span class="w"> </span><span class="p">(</span><span class="k">SELECT</span><span class="w"> </span><span class="k">COUNT</span><span class="p">(</span><span class="o">*</span><span class="p">)</span><span class="w"> </span><span class="k">FROM</span><span class="w"> </span><span class="n">members</span>
+<span class="w">      </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="k">IN</span><span class="w"> </span><span class="p">(</span><span class="n">p_old</span><span class="p">,</span><span class="w"> </span><span class="n">p_new</span><span class="p">)</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">merged_into</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">FOR</span><span class="w"> </span><span class="k">UPDATE</span><span class="p">)</span><span class="w"> </span><span class="o">&lt;&gt;</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="k">THEN</span>
+<span class="w">    </span><span class="n">SIGNAL</span><span class="w"> </span><span class="k">SQLSTATE</span><span class="w"> </span><span class="s1">'45000'</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="k">MESSAGE_TEXT</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'account not found or already merged'</span><span class="p">;</span>
+<span class="w">  </span><span class="k">END</span><span class="w"> </span><span class="k">IF</span><span class="p">;</span>
+
+<span class="w">  </span><span class="k">UPDATE</span><span class="w"> </span><span class="n">orders</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">member_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_old</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">member_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_new</span><span class="p">;</span>
+<span class="w">  </span><span class="k">UPDATE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="n">o</span><span class="w"> </span><span class="k">JOIN</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_new</span>
+<span class="w">     </span><span class="k">SET</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">points</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">points</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="n">n</span><span class="p">.</span><span class="n">points</span>
+<span class="w">   </span><span class="k">WHERE</span><span class="w"> </span><span class="n">o</span><span class="p">.</span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_old</span><span class="p">;</span>
+<span class="w">  </span><span class="c1">-- 舊帳號如果已經綁了別的 LINE，這一句會撞 uq_login_member_provider，整筆 rollback</span>
+<span class="w">  </span><span class="k">UPDATE</span><span class="w"> </span><span class="n">member_logins</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">member_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_old</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">member_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_new</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">provider</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'line'</span><span class="p">;</span>
+<span class="w">  </span><span class="k">UPDATE</span><span class="w"> </span><span class="n">members</span><span class="w"> </span><span class="k">SET</span><span class="w"> </span><span class="n">points</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">merged_into</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_old</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_new</span><span class="p">;</span>
+<span class="w">  </span><span class="k">INSERT</span><span class="w"> </span><span class="k">INTO</span><span class="w"> </span><span class="n">member_login_events</span><span class="w"> </span><span class="p">(</span><span class="n">member_id</span><span class="p">,</span><span class="w"> </span><span class="n">action</span><span class="p">,</span><span class="w"> </span><span class="n">provider</span><span class="p">,</span><span class="w"> </span><span class="n">provider_user_id</span><span class="p">,</span><span class="w"> </span><span class="n">note</span><span class="p">,</span><span class="w"> </span><span class="n">created_at</span><span class="p">)</span>
+<span class="w">  </span><span class="k">SELECT</span><span class="w"> </span><span class="n">p_old</span><span class="p">,</span><span class="w"> </span><span class="s1">'merge'</span><span class="p">,</span><span class="w"> </span><span class="n">provider</span><span class="p">,</span><span class="w"> </span><span class="n">provider_user_id</span><span class="p">,</span><span class="w"> </span><span class="n">CONCAT</span><span class="p">(</span><span class="s1">'from '</span><span class="p">,</span><span class="w"> </span><span class="n">p_new</span><span class="p">,</span><span class="w"> </span><span class="s1">': '</span><span class="p">,</span><span class="w"> </span><span class="n">p_note</span><span class="p">),</span><span class="w"> </span><span class="n">NOW</span><span class="p">()</span>
+<span class="w">    </span><span class="k">FROM</span><span class="w"> </span><span class="n">member_logins</span><span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">member_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">p_old</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">provider</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'line'</span><span class="p">;</span>
+<span class="w">  </span><span class="k">COMMIT</span><span class="p">;</span>
+<span class="k">END</span><span class="o">//</span>
+<span class="k">DELIMITER</span><span class="w"> </span><span class="p">;</span>
+</code></pre></div>
+
+<p>新帳號不刪除，只標記 <code>merged_into</code>。訂單、發票、客服紀錄可能還有地方記著舊的會員編號，留著它才查得回去。如果你的點數是用流水帳記的，合併時改成寫一筆「轉出」、一筆「轉入」，不要直接改餘額。</p>
+<figure><img src="fig-6.png" alt="實際執行結果：63／158 合併成功，訂單、點數、LINE 綁定都移到 63；107 已綁別的 LINE 時，合併撞到唯一鍵，訂單與點數都沒有被動到" loading="lazy"><figcaption>實際執行結果：63／158 合併成功，訂單、點數、LINE 綁定都移到 63；107 已綁別的 LINE 時，合併撞到唯一鍵，訂單與點數都沒有被動到</figcaption></figure>
+<p>第二段是故意製造的失敗：107 號先綁了另一個 LINE，再把 128 號合併進來。<code>UPDATE member_logins</code> 那一句撞到唯一鍵，前面已經執行的「訂單移過去、點數加過去」全部退回。合併前 107 有 2 張訂單、128 有 2 張，失敗之後還是 2 張和 2 張，點數也沒變（合併前的查詢結果在執行紀錄裡，圖上省略）。如果沒有交易，就會出現訂單移過去了、LINE 綁定卻還在舊帳號的半套狀態。</p>
+<p>這種情況要讓客人選：保留哪一個 LINE。客人決定之後，先解除另一個，再合併。</p>
+<p>最後一個錯誤是重複合併：同一組帳號再合併一次，procedure 在一開始就擋下來。直接用 SQL 把 63 號的 LINE 再塞給 1 號會員，也會得到 <code>Duplicate entry ... for key 'uq_login_provider_user'</code>。</p>
+<h2>兩件跟 LINE 本身有關、上線前要確認的事</h2>
+<h3>後端只相信 token，不相信前端傳來的 user ID</h3>
+<p>如果你的頁面是 LIFF（在 LINE 裡打開的網頁），前端用 <code>liff.getProfile()</code> 就拿得到 user ID，很容易直接把它送給後端：「我是 U1234…，請幫我登入」。LINE 的 LIFF 文件特別用警告框寫了不要這樣做：不要把 <code>liff.getProfile()</code>、<code>liff.getDecodedIDToken()</code> 拿到的資料送到伺服器，要送 <code>liff.getIDToken()</code> 拿到的 ID token（或 access token），由伺服器向 LINE 驗證。</p>
+<p>原因很直接：user ID 只是一串字，任何人都可以在請求裡改成別人的。後端要做的是把 ID token 和自己的 channel ID 送到 <code>POST https://api.line.me/oauth2/v2.1/verify</code>，驗證通過才用回傳的 <code>sub</code>；文件列出的錯誤包含 token 過期、<code>aud</code> 和 channel ID 不符、<code>nonce</code> 不符等。本文的示範程式裡，<code>lineUserId</code> 就代表這一步驗證之後的 <code>sub</code>。這一段本文沒有實際呼叫 LINE 的 API。</p>
+<h3>user ID 是依 provider 發的，channel 建了就不能換 provider</h3>
+<p>LINE 文件寫明：同一位使用者，在不同 provider 底下拿到的 user ID 不同；同一個 provider 底下，不管是 LINE Login channel 還是 Messaging API channel，拿到的都一樣。而且 channel 建立之後，不能移到別的 provider。</p>
+<p>這代表一件事：哪天你在另一個 provider 底下重開一個 LINE Login channel（例如換了負責的廠商，對方在自己的帳號底下建），所有客人的 user ID 都會變，<code>member_logins</code> 裡的資料一夕之間全部對不上。示範程式模擬了這個情況：</p>
+<div class="hl"><pre><span></span><code>== 換了 provider：同一個人拿到不同的 user ID ==
+[A] 改用新 provider 的 channel 登入 → 找不到綁定，建立新會員 M004（點數 0），會員數 4
+[C] 改用新 provider 的 channel 登入 → 找不到綁定 → 顯示「第一次來」／「我已經是會員」，會員數 2
+</code></pre></div>
+
+<p>寫法 A 會替每一位客人再開一個帳號；寫法 C 至少不會亂開，但每個人都要重新驗證一次。最好的做法是一開始就把 LINE Login channel 和官方帳號的 Messaging API channel 建在同一個、由店家自己掌握的 provider 底下。<code>member_logins.channel_id</code> 就是為了這種時候：哪些綁定是從哪個 channel 來的，查得出來。</p>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>LINE 登入回來，系統只知道「這是某個 LINE 使用者」。</strong> 一般串接能穩定拿到的只有 user ID 和顯示名稱，電話要另外申請，Email 要申請權限且使用者同意。</li>
+<li><strong>找不到綁定，不要直接建新帳號。</strong> 讓客人選「第一次來」或「我已經是會員」，否則上線那天起，每一位老客人都會被當成新客人。</li>
+<li><strong>電話、Email 只能拿來提示，不能拿來綁定。</strong> 綁既有帳號一定要先證明：驗證碼寄到資料庫裡的電話，或用原本的密碼登入一次。</li>
+<li><strong>兩個唯一鍵把規則交給資料庫。</strong> 一個 LINE 只綁一位會員、一位會員只綁一個 LINE，程式的「先查」只是為了給看得懂的訊息。</li>
+<li><strong>不能解除最後一種登入方式。</strong> 只有 LINE 的帳號要先設定密碼；解除時刪掉綁定，紀錄另外留。</li>
+<li><strong>已經重複的帳號，先找候選，等客人自己來驗證再合併。</strong> 合併在一個交易裡做完，舊帳號標記、不刪除。</li>
+<li><strong>後端只相信驗證過的 token；channel 建在店家自己的 provider 底下。</strong></li>
+</ul>
+<p>如果你的系統已經上了 LINE 登入，客服開始接到「點數不見」「怎麼登入到別人的帳號」這類電話，問達工作室可以先把重複帳號和綁定紀錄盤點出來，再把登入回來之後的流程、資料表的唯一鍵和合併程序補上。</p>
+<blockquote>
+<p>本文的 C# 示範程式在 Ubuntu 24.04 沙盒（.NET SDK 8.0.134）實際執行，文中的程式碼與執行時相同（<code>Store</code> 類別省略了查詢與解除綁定等方法，執行情境的主程式未列出），輸出為實際輸出，圖中「略」的部分為整理時刪去。SQL 在同一沙盒的 MariaDB 10.11.14 實際執行，會員、訂單與 LINE user ID 都是程式產生的虛構資料；17 列的點數與訂單合計是用 Python 加總實際輸出算出來的。LINE 平台沒有實際串接：ID token 驗證、Email 權限、LINE Profile+、user ID 依 provider 發放、LIFF 不要把 profile 送到伺服器等說明，取自 LINE Developers 官方文件，沒有在本文環境執行。驗證碼申請次數上限、同一支電話對到多位會員時的處理、「用原本的密碼登入後綁定」都沒有寫進示範程式。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2026 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
