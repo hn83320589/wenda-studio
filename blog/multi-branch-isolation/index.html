@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C 店試營運前一天，明日提醒名單有 11 筆，C 店自己只有 2 筆：同一套系統給多家分店用，資料、設定、權限怎麼隔開｜問達工作室</title>
+<meta name="description" content="系統從一家店擴到多家店，最常見的做法是在資料表加 branch_id、查詢一個一個補條件、不同的規則用 if 判斷分店。第三家店一開，忘了帶條件的查詢和寫死的規則會一起冒出來。這篇用示範情境說明哪些資料屬於分店、查詢和寫入怎麼集中從一個分店範圍開始、外鍵怎麼把 branch_id 一起比對、設定表與啟動檢查、權限每次重查，以及一組新增資料表時會先失敗的隔離測試。C# 以 .NET 8、SQL 以 MariaDB 10.11 在沙盒實際執行過。">
+<meta property="og:title" content="C 店試營運前一天，明日提醒名單有 11 筆，C 店自己只有 2 筆：同一套系統給多家分店用，資料、設定、權限怎麼隔開｜問達工作室">
+<meta property="og:description" content="系統從一家店擴到多家店，最常見的做法是在資料表加 branch_id、查詢一個一個補條件、不同的規則用 if 判斷分店。第三家店一開，忘了帶條件的查詢和寫死的規則會一起冒出來。這篇用示範情境說明哪些資料屬於分店、查詢和寫入怎麼集中從一個分店範圍開始、外鍵怎麼把 branch_id 一起比對、設定表與啟動檢查、權限每次重查，以及一組新增資料表時會先失敗的隔離測試。C# 以 .NET 8、SQL 以 MariaDB 10.11 在沙盒實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/multi-branch-isolation/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>C 店試營運前一天，明日提醒名單有 11 筆，C 店自己只有 2 筆：同一套系統給多家分店用，資料、設定、權限怎麼隔開</h1>
+<div class="meta"><span>2027-01-01</span><span>開發實作</span></div>
+<p>一家寵物美容店，A 店開了五年，線上預約、會員和簡訊提醒都在同一套系統裡。前年開 B 店時，工程師在預約表加了 <code>branch_id</code> 欄位，查詢一支一支補上分店條件；B 店營業到比較晚、只開放兩週內的預約，就在程式裡加 <code>if (branchId == 2)</code>。</p>
+<p>今年 C 店 10 月 15 日試營運。前一天下午，店長用 C 店的帳號打開「明日提醒名單」準備發簡訊，名單上有 11 筆。C 店明天只有 2 筆預約，另外 9 筆是 A 店和 B 店的客人。如果照名單按下發送，這 9 位客人會收到一封從 C 店發出、時間地點都不對的提醒。</p>
+<p>再往下測，線上預約也有三個地方不對：客人可以訂到 19:30 的時段（C 店 19:00 打烊）、可以選貓咪美容（C 店沒有貓咪美容師）、可以訂 30 天後（C 店只開放 21 天內）。</p>
+<p>這兩類問題都在開第二家店的時候就埋下了：一類是資料靠每支查詢自己記得隔開，一類是分店的規則寫在程式裡。第三家店只是讓它們一起浮出來。</p>
+<p>以下的店家、分店、帳號、寵物名稱、日期都是虛構的示範情境。C# 程式在 Ubuntu 24.04 沙盒以 .NET 8（SDK 8.0.134）實際執行，資料放在記憶體裡的 <code>List</code> 代替資料表；SQL 在同一個沙盒的 MariaDB 10.11.14 實際執行。文中有提到 EF Core 的地方只引用官方文件，沒有在本文環境執行（沙盒連不到 NuGet，裝不了套件），會另外標示。</p>
+<h2>先分清楚：哪些資料屬於分店，哪些全連鎖共用</h2>
+<p>動程式之前，先把每張表歸到下面三類之一。這一步沒做，後面每個人對「這張表要不要帶分店」的判斷都會不一樣。</p>
+<table>
+<thead>
+<tr>
+<th>類型</th>
+<th>例子</th>
+<th>怎麼放</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>分店資料</td>
+<td>預約、美容師、簡訊紀錄、候補名單</td>
+<td>每一列都有 <code>branch_id</code>，查詢與寫入一律帶分店</td>
+</tr>
+<tr>
+<td>全連鎖共用</td>
+<td>會員、服務項目、分店清單</td>
+<td>沒有 <code>branch_id</code>，資料表註解寫明共用</td>
+</tr>
+<tr>
+<td>共用但分店可不同</td>
+<td>打烊時間、可預約天數、功能開關</td>
+<td>連鎖一份預設值，分店只存和預設不一樣的</td>
+</tr>
+</tbody>
+</table>
+<p>其中「會員要不要全連鎖共用」是經營上的決定：客人在 A 店累積的點數能不能在 C 店用、C 店店員看不看得到客人在 A 店的消費紀錄。這題先問清楚老闆再動手，資料表做下去之後再改，要搬的資料和要改的查詢都很多。示範情境選的是共用：客人可以到任何一家店預約。</p>
+<h2>查詢一律從分店範圍開始：別靠每個人記得寫條件</h2>
+<p>原本的寫法，是每個查詢方法自己收一個 <code>branchId</code>、自己寫條件。「明日提醒名單」是後來加的功能，從「某天的預約」複製過來改日期，分店條件就在改的時候一起被刪掉了：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 寫法 A：每個查詢自己帶分店條件</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">AppointmentQueriesA</span><span class="p">(</span><span class="n">Db</span><span class="w"> </span><span class="n">db</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">Appointment</span><span class="o">&gt;</span><span class="w"> </span><span class="n">ForDay</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">branchId</span><span class="p">,</span><span class="w"> </span><span class="n">DateOnly</span><span class="w"> </span><span class="n">day</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">        </span><span class="n">db</span><span class="p">.</span><span class="n">Set</span><span class="o">&lt;</span><span class="n">Appointment</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="w">          </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">a</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">a</span><span class="p">.</span><span class="n">BranchId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">branchId</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">DateOnly</span><span class="p">.</span><span class="n">FromDateTime</span><span class="p">(</span><span class="n">a</span><span class="p">.</span><span class="n">StartAt</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">day</span><span class="p">)</span>
+<span class="w">          </span><span class="p">.</span><span class="n">ToList</span><span class="p">();</span>
+
+<span class="w">    </span><span class="c1">// 後來加的「明日提醒名單」：複製上一個方法改日期，分店條件一起被刪掉了</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">Appointment</span><span class="o">&gt;</span><span class="w"> </span><span class="n">ReminderList</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">branchId</span><span class="p">,</span><span class="w"> </span><span class="n">DateOnly</span><span class="w"> </span><span class="n">today</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">        </span><span class="n">db</span><span class="p">.</span><span class="n">Set</span><span class="o">&lt;</span><span class="n">Appointment</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="w">          </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">a</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">DateOnly</span><span class="p">.</span><span class="n">FromDateTime</span><span class="p">(</span><span class="n">a</span><span class="p">.</span><span class="n">StartAt</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">today</span><span class="p">.</span><span class="n">AddDays</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
+<span class="w">          </span><span class="p">.</span><span class="n">ToList</span><span class="p">();</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>這種錯誤很難在開發時發現：A 店一家店的時候，有沒有分店條件結果都一樣；兩家店時，B 店的預約少，混進來的幾筆也不一定有人注意。</p>
+<p>改法是把分店條件集中到一個地方。查詢和寫入都從 <code>BranchScope</code> 開始，方法的參數裡不再有 <code>branchId</code>，想忘也忘不了：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 寫法 B：分店條件集中在一個地方，查詢和寫入都從這裡開始</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">BranchScope</span><span class="p">(</span><span class="n">Db</span><span class="w"> </span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">branchId</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">BranchId</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">branchId</span><span class="p">;</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">IEnumerable</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Query</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="p">()</span><span class="w"> </span><span class="k">where</span><span class="w"> </span><span class="n">T</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">class</span><span class="p">,</span><span class="w"> </span><span class="n">IBranchOwned</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">        </span><span class="n">db</span><span class="p">.</span><span class="n">Set</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="p">().</span><span class="n">Where</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">BranchId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">branchId</span><span class="p">);</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">void</span><span class="w"> </span><span class="n">Add</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="p">(</span><span class="n">T</span><span class="w"> </span><span class="n">entity</span><span class="p">)</span><span class="w"> </span><span class="k">where</span><span class="w"> </span><span class="n">T</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">class</span><span class="p">,</span><span class="w"> </span><span class="n">IBranchOwned</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">entity</span><span class="p">.</span><span class="n">BranchId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="p">)</span><span class="w"> </span><span class="n">entity</span><span class="p">.</span><span class="n">BranchId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">branchId</span><span class="p">;</span><span class="w">   </span><span class="c1">// 沒填就用目前分店</span>
+<span class="w">        </span><span class="k">else</span><span class="w"> </span><span class="nf">if</span><span class="w"> </span><span class="p">(</span><span class="n">entity</span><span class="p">.</span><span class="n">BranchId</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">branchId</span><span class="p">)</span>
+<span class="w">            </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">BranchMismatchException</span><span class="p">(</span>
+<span class="w">                </span><span class="s">$"{typeof(T).Name} 屬於分店 {entity.BranchId}，目前分店是 {branchId}"</span><span class="p">);</span>
+<span class="w">        </span><span class="n">db</span><span class="p">.</span><span class="n">Set</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="p">().</span><span class="n">Add</span><span class="p">(</span><span class="n">entity</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">BranchMismatchException</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">message</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">Exception</span><span class="p">(</span><span class="n">message</span><span class="p">);</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">AppointmentQueriesB</span><span class="p">(</span><span class="n">BranchScope</span><span class="w"> </span><span class="n">scope</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">Appointment</span><span class="o">&gt;</span><span class="w"> </span><span class="n">ForDay</span><span class="p">(</span><span class="n">DateOnly</span><span class="w"> </span><span class="n">day</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">        </span><span class="n">scope</span><span class="p">.</span><span class="n">Query</span><span class="o">&lt;</span><span class="n">Appointment</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="w">             </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">a</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">DateOnly</span><span class="p">.</span><span class="n">FromDateTime</span><span class="p">(</span><span class="n">a</span><span class="p">.</span><span class="n">StartAt</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">day</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">Appointment</span><span class="o">&gt;</span><span class="w"> </span><span class="n">ReminderList</span><span class="p">(</span><span class="n">DateOnly</span><span class="w"> </span><span class="n">today</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">        </span><span class="n">scope</span><span class="p">.</span><span class="n">Query</span><span class="o">&lt;</span><span class="n">Appointment</span><span class="o">&gt;</span><span class="p">()</span>
+<span class="w">             </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">a</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">DateOnly</span><span class="p">.</span><span class="n">FromDateTime</span><span class="p">(</span><span class="n">a</span><span class="p">.</span><span class="n">StartAt</span><span class="p">)</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">today</span><span class="p">.</span><span class="n">AddDays</span><span class="p">(</span><span class="mi">1</span><span class="p">)).</span><span class="n">ToList</span><span class="p">();</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">Appointment</span><span class="w"> </span><span class="nf">Book</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">groomerId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">petName</span><span class="p">,</span><span class="w"> </span><span class="n">DateTime</span><span class="w"> </span><span class="n">startAt</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// 美容師也用同一個 scope 查：查不到，就是別家店的</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">groomer</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">scope</span><span class="p">.</span><span class="n">Query</span><span class="o">&lt;</span><span class="n">Groomer</span><span class="o">&gt;</span><span class="p">().</span><span class="n">SingleOrDefault</span><span class="p">(</span><span class="n">g</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">g</span><span class="p">.</span><span class="n">Id</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">groomerId</span><span class="p">)</span>
+<span class="w">            </span><span class="o">??</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">BranchMismatchException</span><span class="p">(</span><span class="s">$"美容師 {groomerId} 不屬於分店 {scope.BranchId}"</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">a</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Appointment</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">GroomerId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">groomer</span><span class="p">.</span><span class="n">Id</span><span class="p">,</span><span class="w"> </span><span class="n">PetName</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">petName</span><span class="p">,</span><span class="w"> </span><span class="n">StartAt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">startAt</span><span class="w"> </span><span class="p">};</span>
+<span class="w">        </span><span class="n">scope</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="n">a</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">a</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>三個重點：</p>
+<ul>
+<li><strong>查詢</strong>：<code>Query&lt;T&gt;()</code> 只回傳目前分店的資料，呼叫端拿不到其他分店的列。</li>
+<li><strong>寫入</strong>：沒填 <code>BranchId</code> 就自動帶目前分店，填了別家店就直接丟例外。</li>
+<li><strong>參照其他資料</strong>：預約要選美容師，美容師也用同一個 scope 查。C 店的畫面送來 A 店美容師的編號，會查不到，預約就建不起來。</li>
+</ul>
+<p>同一組資料（A 店明天 5 筆、B 店 4 筆、C 店 2 筆）兩種寫法各跑一次：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：寫法 A 的提醒名單把 A、B 店的 9 筆也算進 C 店；寫法 B 只看得到 C 店自己的，選錯店的美容師或塞別家店的資料都會被擋下" loading="lazy"><figcaption>實際執行結果：寫法 A 的提醒名單把 A、B 店的 9 筆也算進 C 店；寫法 B 只看得到 C 店自己的，選錯店的美容師或塞別家店的資料都會被擋下</figcaption></figure>
+<p>用 EF Core 的系統，官方文件的「Global Query Filters」就有多租戶的範例：在 <code>OnModelCreating</code> 用 <code>HasQueryFilter(b =&gt; b.TenantId == tenantId)</code> 替實體加上篩選，之後這個 <code>DbContext</code> 的 LINQ 查詢都會自動帶條件，<code>IgnoreQueryFilters()</code> 可以在單一查詢關掉。要注意的是，用 Dapper 或其他方式直接寫 SQL 的查詢不經過 EF，篩選不會作用；文件也提醒，必要導覽屬性（required navigation）指向有篩選的實體時，可能因為 inner join 少掉資料。以上是官方文件的說明，本文沒有執行 EF Core。</p>
+<h3>找出還在繞過分店範圍的程式</h3>
+<p>改成 <code>BranchScope</code> 之後，要確認沒有程式還直接碰資料表。示範專案裡，直接存取資料的寫法是 <code>.Set&lt;</code>，排除資料存取本身、<code>BranchScope</code> 和測試資料三個檔案，剩下的就是要檢查的地方：</p>
+<div class="hl"><pre><span></span><code>$ grep -n "\.Set&lt;" *.cs | grep -v -e "^Db.cs" -e "^BranchScope.cs" -e "^Seed.cs"
+Access.cs:23:        return db.Set&lt;T&gt;().ToList();
+QueriesA.cs:6:        db.Set&lt;Appointment&gt;()
+QueriesA.cs:12:        db.Set&lt;Appointment&gt;()
+</code></pre></div>
+
+<p><code>QueriesA.cs</code> 是舊寫法，要改掉。<code>Access.cs:23</code> 是刻意留的：跨店報表的入口，下面「權限」一節會說明它怎麼被限制。實際的專案要依使用的資料存取方式調整搜尋字串，例如直接寫 SQL 的系統，可以搜尋分店資料表的名稱，再逐一確認有沒有帶 <code>branch_id</code>。</p>
+<h2>資料庫也擋一層：外鍵把 branch_id 一起比對</h2>
+<p>程式擋住了，資料庫最好也擋一層，因為有些寫入根本不經過這支程式：批次匯入、管理工具手動改資料、以後別人寫的程式。</p>
+<p>預約表只對美容師編號設外鍵，資料庫只會確認「有這位美容師」，不會確認「這位美容師在這家店」。把外鍵改成同時比對 <code>branch_id</code> 和 <code>groomer_id</code>，C 店的預約就參照不到 A 店的美容師：</p>
+<div class="hl"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">groomers</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">        </span><span class="nb">INT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">branch_id</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">name</span><span class="w">      </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">50</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="k">UNIQUE</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="n">uq_groomer_branch</span><span class="w"> </span><span class="p">(</span><span class="n">branch_id</span><span class="p">,</span><span class="w"> </span><span class="n">id</span><span class="p">),</span><span class="w">          </span><span class="c1">-- 給複合外鍵參照用</span>
+<span class="w">  </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">fk_groomer_branch</span><span class="w"> </span><span class="k">FOREIGN</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">branch_id</span><span class="p">)</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">branches</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">)</span>
+<span class="p">);</span>
+
+<span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="n">appointments</span><span class="w"> </span><span class="p">(</span>
+<span class="w">  </span><span class="n">id</span><span class="w">          </span><span class="nb">INT</span><span class="w"> </span><span class="n">AUTO_INCREMENT</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">  </span><span class="n">branch_id</span><span class="w">   </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">groomer_id</span><span class="w">  </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">customer_id</span><span class="w"> </span><span class="nb">INT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">pet_name</span><span class="w">    </span><span class="nb">VARCHAR</span><span class="p">(</span><span class="mi">50</span><span class="p">)</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="n">start_at</span><span class="w">    </span><span class="n">DATETIME</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">  </span><span class="k">KEY</span><span class="w"> </span><span class="n">ix_appt_branch_start</span><span class="w"> </span><span class="p">(</span><span class="n">branch_id</span><span class="p">,</span><span class="w"> </span><span class="n">start_at</span><span class="p">),</span>
+<span class="w">  </span><span class="c1">-- 預約和美容師必須是同一家店：外鍵同時比對 branch_id 和 groomer_id</span>
+<span class="w">  </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">fk_appt_groomer_same_branch</span>
+<span class="w">    </span><span class="k">FOREIGN</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">branch_id</span><span class="p">,</span><span class="w"> </span><span class="n">groomer_id</span><span class="p">)</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">groomers</span><span class="w"> </span><span class="p">(</span><span class="n">branch_id</span><span class="p">,</span><span class="w"> </span><span class="n">id</span><span class="p">),</span>
+<span class="w">  </span><span class="k">CONSTRAINT</span><span class="w"> </span><span class="n">fk_appt_customer</span><span class="w"> </span><span class="k">FOREIGN</span><span class="w"> </span><span class="k">KEY</span><span class="w"> </span><span class="p">(</span><span class="n">customer_id</span><span class="p">)</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">customers</span><span class="w"> </span><span class="p">(</span><span class="n">id</span><span class="p">)</span>
+<span class="p">);</span>
+</code></pre></div>
+
+<p>被參照的 <code>groomers</code> 要先有 <code>(branch_id, id)</code> 的唯一鍵，外鍵才建得起來。<code>id</code> 本身已經是主鍵，這個唯一鍵不會多擋什麼，只是讓外鍵有對象可以參照。另外，分店資料幾乎每個查詢都帶 <code>branch_id</code>，索引也從 <code>branch_id</code> 開頭，例如上面的 <code>ix_appt_branch_start</code>。</p>
+<figure><img src="fig-2.png" alt="實際執行結果（MariaDB 10.11）：C 店的預約選了 A 店的美容師，被外鍵 fk_appt_groomer_same_branch 擋下；改選 C 店的美容師 6 才寫得進去" loading="lazy"><figcaption>實際執行結果（MariaDB 10.11）：C 店的預約選了 A 店的美容師，被外鍵 fk_appt_groomer_same_branch 擋下；改選 C 店的美容師 6 才寫得進去</figcaption></figure>
+<h2>設定值：把 if (branchId == 2) 換成設定表</h2>
+<p>原本的規則長這樣。開 B 店時只需要區分「B 店」和「其他」，C 店開幕，自然落進「其他」，拿到的是 A 店的規則：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 舊寫法：第二家店開幕時加的判斷</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">LegacyRules</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">MaxDaysAhead</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">branchId</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">branchId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="mi">14</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="mi">30</span><span class="p">;</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="nf">CloseTime</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">branchId</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">branchId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">2</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">"21:00"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"20:00"</span><span class="p">;</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="nf">CatGrooming</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">branchId</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="k">true</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>改成三層：程式裡的預設值、連鎖預設、分店設定，分店只存和預設不一樣的值。設定鍵也集中定義，每個鍵附上檢查規則：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 設定鍵集中定義：名稱、預設值、怎麼檢查</span>
+<span class="k">public</span><span class="w"> </span><span class="k">record</span><span class="w"> </span><span class="nf">SettingDef</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Key</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Default</span><span class="p">,</span><span class="w"> </span><span class="n">Func</span><span class="o">&lt;</span><span class="kt">string</span><span class="p">,</span><span class="w"> </span><span class="kt">bool</span><span class="o">&gt;</span><span class="w"> </span><span class="n">IsValid</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Rule</span><span class="p">);</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">SettingDefs</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">SettingDef</span><span class="p">[]</span><span class="w"> </span><span class="n">All</span><span class="w"> </span><span class="o">=</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">new</span><span class="p">(</span><span class="s">"booking.max_days_ahead"</span><span class="p">,</span><span class="w"> </span><span class="s">"30"</span><span class="p">,</span>
+<span class="w">            </span><span class="n">v</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="kt">int</span><span class="p">.</span><span class="n">TryParse</span><span class="p">(</span><span class="n">v</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="kt">var</span><span class="w"> </span><span class="n">n</span><span class="p">)</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="o">&gt;=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="k">and</span><span class="w"> </span><span class="o">&lt;=</span><span class="w"> </span><span class="mi">90</span><span class="p">,</span><span class="w"> </span><span class="s">"1～90 的整數"</span><span class="p">),</span>
+<span class="w">        </span><span class="k">new</span><span class="p">(</span><span class="s">"store.close_time"</span><span class="p">,</span><span class="w"> </span><span class="s">"20:00"</span><span class="p">,</span>
+<span class="w">            </span><span class="n">v</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">TimeOnly</span><span class="p">.</span><span class="n">TryParseExact</span><span class="p">(</span><span class="n">v</span><span class="p">,</span><span class="w"> </span><span class="s">"HH:mm"</span><span class="p">,</span><span class="w"> </span><span class="k">out</span><span class="w"> </span><span class="n">_</span><span class="p">),</span><span class="w"> </span><span class="s">"HH:mm，半形冒號"</span><span class="p">),</span>
+<span class="w">        </span><span class="k">new</span><span class="p">(</span><span class="s">"feature.cat_grooming"</span><span class="p">,</span><span class="w"> </span><span class="s">"on"</span><span class="p">,</span>
+<span class="w">            </span><span class="n">v</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">v</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="s">"on"</span><span class="w"> </span><span class="k">or</span><span class="w"> </span><span class="s">"off"</span><span class="p">,</span><span class="w"> </span><span class="s">"on 或 off"</span><span class="p">),</span>
+<span class="w">    </span><span class="p">};</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">SettingDef</span><span class="o">?</span><span class="w"> </span><span class="n">Find</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">key</span><span class="p">)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">All</span><span class="p">.</span><span class="n">FirstOrDefault</span><span class="p">(</span><span class="n">d</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">d</span><span class="p">.</span><span class="n">Key</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">key</span><span class="p">);</span>
+<span class="p">}</span>
+
+<span class="c1">// 從設定表讀進來的一列：BranchId 為 null 是全連鎖預設</span>
+<span class="k">public</span><span class="w"> </span><span class="k">record</span><span class="w"> </span><span class="nf">SettingRow</span><span class="p">(</span><span class="kt">int?</span><span class="w"> </span><span class="n">BranchId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Key</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Value</span><span class="p">);</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">BranchSettings</span><span class="p">(</span><span class="n">List</span><span class="o">&lt;</span><span class="n">SettingRow</span><span class="o">&gt;</span><span class="w"> </span><span class="n">rows</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">Value</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Source</span><span class="p">)</span><span class="w"> </span><span class="n">Get</span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">branchId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">key</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">def</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SettingDefs</span><span class="p">.</span><span class="n">Find</span><span class="p">(</span><span class="n">key</span><span class="p">)</span><span class="w"> </span><span class="o">??</span><span class="w"> </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">KeyNotFoundException</span><span class="p">(</span><span class="n">key</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">own</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">rows</span><span class="p">.</span><span class="n">FirstOrDefault</span><span class="p">(</span><span class="n">r</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">BranchId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">branchId</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Key</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">key</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">own</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="p">(</span><span class="n">own</span><span class="p">.</span><span class="n">Value</span><span class="p">,</span><span class="w"> </span><span class="s">"分店設定"</span><span class="p">);</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">chain</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">rows</span><span class="p">.</span><span class="n">FirstOrDefault</span><span class="p">(</span><span class="n">r</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">BranchId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">Key</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">key</span><span class="p">);</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">chain</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="p">(</span><span class="n">chain</span><span class="p">.</span><span class="n">Value</span><span class="p">,</span><span class="w"> </span><span class="s">"連鎖預設"</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="p">(</span><span class="n">def</span><span class="p">.</span><span class="n">Default</span><span class="p">,</span><span class="w"> </span><span class="s">"程式預設"</span><span class="p">);</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="c1">// 啟動時檢查：打錯的鍵、格式不對的值，不要等到客人訂位才發現</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Validate</span><span class="p">()</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">errors</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="p">();</span>
+<span class="w">        </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">rows</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="k">where</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">BranchId</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">$"分店 {b}"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"連鎖預設"</span><span class="p">;</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">def</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">SettingDefs</span><span class="p">.</span><span class="n">Find</span><span class="p">(</span><span class="n">r</span><span class="p">.</span><span class="n">Key</span><span class="p">);</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">def</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="k">null</span><span class="p">)</span>
+<span class="w">                </span><span class="n">errors</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="s">$"{where}：{r.Key} 不是已定義的設定鍵"</span><span class="p">);</span>
+<span class="w">            </span><span class="k">else</span><span class="w"> </span><span class="nf">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">def</span><span class="p">.</span><span class="n">IsValid</span><span class="p">(</span><span class="n">r</span><span class="p">.</span><span class="n">Value</span><span class="p">))</span>
+<span class="w">                </span><span class="n">errors</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="s">$"{where}：{r.Key} = \"{r.Value}\" 不合規則（{def.Rule}）"</span><span class="p">);</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">errors</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>Validate()</code> 要在程式啟動時跑，這步很重要。C 店第一版設定是人工輸入的，三個值都打錯：鍵名少了一個 s、冒號是全形、開關寫成中文「關」。沒有檢查的話，<code>Get</code> 找不到 <code>booking.max_days_ahead</code> 就會安靜地用程式預設 30 天，打烊時間解析失敗的處理則看當初怎麼寫，結果又回到開頭那三個症狀：</p>
+<figure><img src="fig-3.png" alt="實際執行結果：第一版設定的三個錯字在啟動時就被列出來；修正後，C 店三個值都來自分店設定，舊寫法在 C 店三個都錯" loading="lazy"><figcaption>實際執行結果：第一版設定的三個錯字在啟動時就被列出來；修正後，C 店三個值都來自分店設定，舊寫法在 C 店三個都錯</figcaption></figure>
+<p>「舊寫法」那一行是同一支程式裡 <code>LegacyRules</code> 的結果。搬到設定表時，先讓新舊兩邊對每一家店都算一次、並排比對：A、B 店應該完全一樣（搬移沒有改到既有行為），只有 C 店不同（C 店本來就該有自己的值）。</p>
+<h3>設定表的 NULL 陷阱</h3>
+<p>直覺的設計是一張表放全部：<code>branch_id</code> 為 NULL 代表連鎖預設，再加一個 <code>(branch_id, setting_key)</code> 的唯一鍵防止重複。問題是 MySQL 和 MariaDB 的唯一鍵允許多個 NULL：</p>
+<div class="hl"><pre><span></span><code>INSERT INTO branch_settings_v1 VALUES (2, 'store.close_time', '22:00')
+ERROR 1062 (23000) at line 11: Duplicate entry '2-store.close_time' for key 'uq_setting'
++-----------+------------------+---------------+
+| branch_id | setting_key      | setting_value |
++-----------+------------------+---------------+
+|      NULL | store.close_time | 20:00         |
+|      NULL | store.close_time | 21:00         |
+|         2 | store.close_time | 21:00         |
++-----------+------------------+---------------+
+</code></pre></div>
+
+<p>分店 2 的第二筆被擋下了，連鎖預設的兩筆 <code>store.close_time</code> 卻都寫進去了。之後程式讀到哪一筆，要看查詢的順序。示範改成兩張表：<code>setting_defaults</code>（連鎖預設，主鍵是 <code>setting_key</code>）和 <code>branch_settings</code>（主鍵是 <code>branch_id, setting_key</code>），兩邊的唯一鍵都沒有 NULL，讀進程式時再合在一起。SQL Server 的唯一索引只允許一個 NULL，行為不同，但拆成兩張表在兩種資料庫都一樣清楚。</p>
+<h2>權限：分店編號從登入來，每個請求都重查</h2>
+<p>隔開資料的前提是「現在是哪一家店」這個值可信。常見的漏洞是直接拿網址或表單帶來的 <code>branch=2</code> 建立分店範圍，B 店店員把網址改成 <code>branch=1</code>，就看到 A 店的資料了。</p>
+<div class="hl"><pre><span></span><code><span class="c1">// user_branch_roles 表的一列：誰在哪一家店、是什麼角色</span>
+<span class="k">public</span><span class="w"> </span><span class="k">record</span><span class="w"> </span><span class="nf">UserBranchRole</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">UserId</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">BranchId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Role</span><span class="p">);</span>
+
+<span class="c1">// hqUsers：總部人員另外一張表，可以開任何一家店</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nf">BranchAccess</span><span class="p">(</span><span class="n">List</span><span class="o">&lt;</span><span class="n">UserBranchRole</span><span class="o">&gt;</span><span class="w"> </span><span class="n">roles</span><span class="p">,</span><span class="w"> </span><span class="n">HashSet</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">hqUsers</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="c1">// 每個請求都重查一次；分店編號來自登入後選的分店，網址或表單帶來的值只當「想切換到哪」</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">BranchScope</span><span class="o">?</span><span class="w"> </span><span class="n">Open</span><span class="p">(</span><span class="n">Db</span><span class="w"> </span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">userId</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">branchId</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">allowed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">hqUsers</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">userId</span><span class="p">)</span><span class="w"> </span><span class="o">||</span>
+<span class="w">            </span><span class="n">roles</span><span class="p">.</span><span class="n">Any</span><span class="p">(</span><span class="n">r</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">UserId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">userId</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="n">r</span><span class="p">.</span><span class="n">BranchId</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="n">branchId</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">allowed</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">BranchScope</span><span class="p">(</span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="n">branchId</span><span class="p">)</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="k">null</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="c1">// 跨店報表另開一個入口：只有總部角色能用，而且每次都留紀錄</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="w"> </span><span class="n">AcrossBranches</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="p">(</span><span class="n">Db</span><span class="w"> </span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">userId</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">reason</span><span class="p">,</span><span class="w"> </span><span class="n">List</span><span class="o">&lt;</span><span class="kt">string</span><span class="o">&gt;</span><span class="w"> </span><span class="n">audit</span><span class="p">)</span>
+<span class="w">        </span><span class="k">where</span><span class="w"> </span><span class="n">T</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">class</span><span class="p">,</span><span class="w"> </span><span class="n">IBranchOwned</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">hqUsers</span><span class="p">.</span><span class="n">Contains</span><span class="p">(</span><span class="n">userId</span><span class="p">))</span>
+<span class="w">            </span><span class="k">throw</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="nf">UnauthorizedAccessException</span><span class="p">(</span><span class="s">$"{userId} 不是總部角色"</span><span class="p">);</span>
+<span class="w">        </span><span class="n">audit</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="s">$"{userId} 跨店查詢 {typeof(T).Name}，原因：{reason}"</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">db</span><span class="p">.</span><span class="n">Set</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="p">().</span><span class="n">ToList</span><span class="p">();</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>user_branch_roles</code> 記錄每個人在哪幾家店、是什麼角色；區經理負責兩家店，就有兩列。總部人員另外放在 <code>hq_users</code> 表。每個請求都重查一次，不只在登入時查：店員調店、離職，拿掉那一列之後，下一個請求就開不了。</p>
+<figure><img src="fig-4.png" alt="實際執行結果：改網址換不了分店；區經理只能開自己負責的店；跨店查詢只有總部人員能用，而且留下原因" loading="lazy"><figcaption>實際執行結果：改網址換不了分店；區經理只能開自己負責的店；跨店查詢只有總部人員能用，而且留下原因</figcaption></figure>
+<p>跨店的需求一定會有，例如老闆要看全部分店的月營業額。與其讓 <code>BranchScope</code> 多一個「不篩選」的選項，不如另開一個入口：只有總部人員能用、每次都要填原因、都留紀錄。這樣用 grep 搜尋的時候，跨店存取只會出現在這一個地方。</p>
+<figure><img src="fig-5.svg" alt="每個請求怎麼決定「現在是哪一家店」：分店編號從登入後的選擇來，每次都重查權限，跨店另走一個入口" loading="lazy"><figcaption>每個請求怎麼決定「現在是哪一家店」：分店編號從登入後的選擇來，每次都重查權限，跨店另走一個入口</figcaption></figure>
+<h2>隔離測試：新加一張表，測試會先發現</h2>
+<p><code>BranchScope</code> 只保護有實作 <code>IBranchOwned</code> 的類別。C 店上線前加了簡訊紀錄 <code>SmsLog</code>，資料表有 <code>branch_id</code>，類別也有 <code>BranchId</code> 屬性，卻忘了實作介面，所以它根本不會經過 <code>BranchScope</code>，查詢的人只能直接存取資料表：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 屬於某一家分店的資料，一律實作這個介面</span>
+<span class="k">public</span><span class="w"> </span><span class="k">interface</span><span class="w"> </span><span class="n">IBranchOwned</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">BranchId</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">get</span><span class="p">;</span><span class="w"> </span><span class="k">set</span><span class="p">;</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
+<span class="c1">// …（Groomer、Appointment 略）</span>
+
+<span class="c1">// 後來加的簡訊紀錄：有 BranchId 欄位，卻忘了實作 IBranchOwned</span>
+<span class="k">public</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">SmsLog</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">Id</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">get</span><span class="p">;</span><span class="w"> </span><span class="k">set</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">BranchId</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">get</span><span class="p">;</span><span class="w"> </span><span class="k">set</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Phone</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">get</span><span class="p">;</span><span class="w"> </span><span class="k">set</span><span class="p">;</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">""</span><span class="p">;</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">Body</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">get</span><span class="p">;</span><span class="w"> </span><span class="k">set</span><span class="p">;</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">""</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>這種遺漏不用靠人記得檢查，寫成測試：用反射找出所有有 <code>BranchId</code> 屬性的資料類別，確認都實作了介面；再對每一種分店資料，各在兩家店放一筆，確認分店 2 查不到、也寫不進分店 1 的資料。新的資料類別只要實作介面，就自動多一項測試，不用另外寫。</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 隔離測試：不用測試框架，直接跑、印出 PASS／FAIL</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">IsolationTests</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="nf">Run</span><span class="p">(</span><span class="n">Type</span><span class="p">[]</span><span class="w"> </span><span class="n">allTypes</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="c1">// 只看資料表對應的類別（放在 Entities 命名空間），設定、權限這些類別不算</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">types</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">allTypes</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">t</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">Namespace</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"Entities"</span><span class="p">).</span><span class="n">ToArray</span><span class="p">();</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">failed</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">        </span><span class="k">void</span><span class="w"> </span><span class="nf">Check</span><span class="p">(</span><span class="kt">string</span><span class="w"> </span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">Func</span><span class="o">&lt;</span><span class="kt">string?</span><span class="o">&gt;</span><span class="w"> </span><span class="n">test</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">error</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">test</span><span class="p">();</span>
+<span class="w">            </span><span class="n">Console</span><span class="p">.</span><span class="n">WriteLine</span><span class="p">(</span><span class="n">error</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="s">$"PASS  {name}"</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">$"FAIL  {name}\n      {error}"</span><span class="p">);</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">error</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span><span class="p">)</span><span class="w"> </span><span class="n">failed</span><span class="o">++</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+
+<span class="w">        </span><span class="c1">// 1. 有 BranchId 欄位的類別都要實作 IBranchOwned，才會走 BranchScope</span>
+<span class="w">        </span><span class="n">Check</span><span class="p">(</span><span class="s">"有 BranchId 欄位的類別都實作 IBranchOwned"</span><span class="p">,</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">missing</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">types</span>
+<span class="w">                </span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">t</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">GetProperty</span><span class="p">(</span><span class="s">"BranchId"</span><span class="p">)</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="o">!</span><span class="k">typeof</span><span class="p">(</span><span class="n">IBranchOwned</span><span class="p">).</span><span class="n">IsAssignableFrom</span><span class="p">(</span><span class="n">t</span><span class="p">))</span>
+<span class="w">                </span><span class="p">.</span><span class="n">Select</span><span class="p">(</span><span class="n">t</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">Name</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="n">missing</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="o">?</span><span class="w"> </span><span class="k">null</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="s">"沒有實作："</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="kt">string</span><span class="p">.</span><span class="n">Join</span><span class="p">(</span><span class="s">"、"</span><span class="p">,</span><span class="w"> </span><span class="n">missing</span><span class="p">);</span>
+<span class="w">        </span><span class="p">});</span>
+
+<span class="w">        </span><span class="c1">// 2. 每一種分店資料：分店 2 查不到分店 1 的，也寫不進分店 1 的</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">owned</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">types</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">t</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">IsClass</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="k">typeof</span><span class="p">(</span><span class="n">IBranchOwned</span><span class="p">).</span><span class="n">IsAssignableFrom</span><span class="p">(</span><span class="n">t</span><span class="p">));</span>
+<span class="w">        </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">t</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">owned</span><span class="p">.</span><span class="n">OrderBy</span><span class="p">(</span><span class="n">t</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">Name</span><span class="p">))</span>
+<span class="w">            </span><span class="n">Check</span><span class="p">(</span><span class="s">$"{t.Name}：分店 2 查不到、也寫不進分店 1 的資料"</span><span class="p">,</span><span class="w"> </span><span class="p">()</span><span class="w"> </span><span class="o">=&gt;</span>
+<span class="w">                </span><span class="p">(</span><span class="kt">string?</span><span class="p">)</span><span class="k">typeof</span><span class="p">(</span><span class="n">IsolationTests</span><span class="p">).</span><span class="n">GetMethod</span><span class="p">(</span><span class="k">nameof</span><span class="p">(</span><span class="n">CannotSeeOrWriteOther</span><span class="p">))</span><span class="o">!</span>
+<span class="w">                    </span><span class="p">.</span><span class="n">MakeGenericMethod</span><span class="p">(</span><span class="n">t</span><span class="p">).</span><span class="n">Invoke</span><span class="p">(</span><span class="k">null</span><span class="p">,</span><span class="w"> </span><span class="k">null</span><span class="p">));</span>
+
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">failed</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">string?</span><span class="w"> </span><span class="n">CannotSeeOrWriteOther</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="p">()</span><span class="w"> </span><span class="k">where</span><span class="w"> </span><span class="n">T</span><span class="w"> </span><span class="p">:</span><span class="w"> </span><span class="n">class</span><span class="p">,</span><span class="w"> </span><span class="n">IBranchOwned</span><span class="p">,</span><span class="w"> </span><span class="k">new</span><span class="p">()</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">db</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">Db</span><span class="p">();</span>
+<span class="w">        </span><span class="k">new</span><span class="w"> </span><span class="nf">BranchScope</span><span class="p">(</span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">).</span><span class="n">Add</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">T</span><span class="p">());</span>
+<span class="w">        </span><span class="k">new</span><span class="w"> </span><span class="nf">BranchScope</span><span class="p">(</span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">).</span><span class="n">Add</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">T</span><span class="p">());</span>
+
+<span class="w">        </span><span class="kt">var</span><span class="w"> </span><span class="n">seen</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">BranchScope</span><span class="p">(</span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">).</span><span class="n">Query</span><span class="o">&lt;</span><span class="n">T</span><span class="o">&gt;</span><span class="p">().</span><span class="n">Select</span><span class="p">(</span><span class="n">x</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">x</span><span class="p">.</span><span class="n">BranchId</span><span class="p">).</span><span class="n">ToList</span><span class="p">();</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">seen</span><span class="p">.</span><span class="n">Any</span><span class="p">(</span><span class="n">b</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">b</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="mi">2</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="s">"看得到其他分店的資料"</span><span class="p">;</span>
+
+<span class="w">        </span><span class="k">try</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="k">new</span><span class="w"> </span><span class="nf">BranchScope</span><span class="p">(</span><span class="n">db</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">).</span><span class="n">Add</span><span class="p">(</span><span class="k">new</span><span class="w"> </span><span class="n">T</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">BranchId</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="p">});</span>
+<span class="w">            </span><span class="k">return</span><span class="w"> </span><span class="s">"寫入分店 1 的資料沒有被擋下"</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">BranchMismatchException</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="k">null</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>第一版測試掃描了整個組件，把 <code>UserBranchRole</code>、<code>SettingRow</code> 這些有 <code>BranchId</code> 屬性、卻不是資料表的類別也抓了進來。所以示範把資料類別放進 <code>Entities</code> 命名空間，測試只看這個範圍。用 EF Core 的系統，可以改成從 <code>DbContext</code> 的模型取得實體清單（<code>Model.GetEntityTypes()</code>），這部分本文沒有執行。</p>
+<figure><img src="fig-6.png" alt="實際執行結果：修正前，隔離測試抓到有 BranchId 卻沒實作 IBranchOwned 的 SmsLog；補上介面後，SmsLog 自動多一項測試並通過" loading="lazy"><figcaption>實際執行結果：修正前，隔離測試抓到有 BranchId 卻沒實作 IBranchOwned 的 SmsLog；補上介面後，SmsLog 自動多一項測試並通過</figcaption></figure>
+<p>資料庫這一側，用同一個規則掃描：每張表要嘛有 <code>branch_id</code>，要嘛在資料表註解寫明 <code>scope=shared</code>。兩者都沒有的，代表還沒有人決定它屬於哪一類：</p>
+<div class="hl"><pre><span></span><code><span class="c1">-- 每張表要嘛有 branch_id，要嘛在註解寫明 scope=shared；兩者都沒有的列出來</span>
+<span class="k">SELECT</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="k">TABLE_NAME</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">table_name</span><span class="p">,</span>
+<span class="w">       </span><span class="k">CASE</span><span class="w"> </span><span class="k">WHEN</span><span class="w"> </span><span class="k">SUM</span><span class="p">(</span><span class="k">c</span><span class="p">.</span><span class="k">COLUMN_NAME</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'branch_id'</span><span class="p">)</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="k">THEN</span><span class="w"> </span><span class="s1">'branch'</span>
+<span class="w">            </span><span class="k">WHEN</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">TABLE_COMMENT</span><span class="w"> </span><span class="k">LIKE</span><span class="w"> </span><span class="s1">'%scope=shared%'</span><span class="w"> </span><span class="k">THEN</span><span class="w"> </span><span class="s1">'shared'</span>
+<span class="w">            </span><span class="k">ELSE</span><span class="w"> </span><span class="s1">'&gt;&gt; 未標示'</span><span class="w"> </span><span class="k">END</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="k">scope</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">information_schema</span><span class="p">.</span><span class="n">TABLES</span><span class="w"> </span><span class="n">t</span>
+<span class="k">JOIN</span><span class="w"> </span><span class="n">information_schema</span><span class="p">.</span><span class="n">COLUMNS</span><span class="w"> </span><span class="k">c</span>
+<span class="w">  </span><span class="k">ON</span><span class="w"> </span><span class="k">c</span><span class="p">.</span><span class="n">TABLE_SCHEMA</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">TABLE_SCHEMA</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="k">c</span><span class="p">.</span><span class="k">TABLE_NAME</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="k">TABLE_NAME</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">TABLE_SCHEMA</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'petshop'</span><span class="w"> </span><span class="k">AND</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">TABLE_TYPE</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">'BASE TABLE'</span>
+<span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="k">TABLE_NAME</span><span class="p">,</span><span class="w"> </span><span class="n">t</span><span class="p">.</span><span class="n">TABLE_COMMENT</span>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="k">scope</span><span class="p">,</span><span class="w"> </span><span class="k">table_name</span><span class="p">;</span>
+</code></pre></div>
+
+<figure><img src="fig-7.png" alt="實際執行結果（MariaDB 10.11）：候補名單 waitlist_entries 沒有 branch_id，也沒標示共用，被列在最上面（mariadb 用字元數對齊，中文那一列的框線會歪）" loading="lazy"><figcaption>實際執行結果（MariaDB 10.11）：候補名單 waitlist_entries 沒有 branch_id，也沒標示共用，被列在最上面（mariadb 用字元數對齊，中文那一列的框線會歪）</figcaption></figure>
+<p>候補名單被列出來了。客人排的是「C 店 10 月 20 日的候補」，它屬於分店資料，要補上 <code>branch_id</code>。這支查詢和上面的隔離測試一樣，可以放進每次部署前的檢查，新表忘了標示就不能上線。</p>
+<h2>新增一家分店：只寫資料，不改程式</h2>
+<p>上面都做完之後，新增一家店就全部是資料：<code>branches</code> 一列、和預設不同的設定、美容師、店員帳號與權限。示範用同一支程式新增 D 店，沒有改任何一行程式：</p>
+<figure><img src="fig-8.png" alt="實際執行結果：D 店只新增資料，沒有改任何一行程式；設定、權限、跨店擋下都照規則運作" loading="lazy"><figcaption>實際執行結果：D 店只新增資料，沒有改任何一行程式；設定、權限、跨店擋下都照規則運作</figcaption></figure>
+<p>D 店沒有設定 <code>booking.max_days_ahead</code>，自動用程式預設的 30 天；打烊時間和貓咪美容是 D 店自己的值。店員 <code>u_d01</code> 只開得了 D 店，負責 D 店的區經理 <code>u_m01</code> 多了一列權限就開得了。</p>
+<figure><img src="fig-9.svg" alt="新增一家分店的步驟：全部是資料，最後用同一組檢查確認" loading="lazy"><figcaption>新增一家分店的步驟：全部是資料，最後用同一組檢查確認</figcaption></figure>
+<p>最後一步「用新分店帳號實際走一次預約」不能省。設定和權限都是人工輸入的資料，啟動檢查只能確認格式對，確認不了「19:30 是不是 D 店真正的打烊時間」。</p>
+<h2>已經上線的系統，照這個順序改</h2>
+<p>開頭那套系統已經有兩家店在用，不可能停下來重寫。比較穩的順序是：</p>
+<ol>
+<li><strong>盤點</strong>：用 grep 找出所有 <code>branchId ==</code> 的判斷，和所有直接存取分店資料表的地方；用上面的掃描查詢列出每張表的類型。</li>
+<li><strong>先補測試</strong>：隔離測試和設定的新舊對照先寫好，之後每一步改完都跑一次。</li>
+<li><strong>查詢搬進分店範圍</strong>：一次搬一個功能，從會被店員直接看到的列表和名單開始。</li>
+<li><strong>規則搬進設定表</strong>：新舊並排比對，A、B 店結果完全一樣才切換。</li>
+<li><strong>資料庫補外鍵與標示</strong>：補外鍵之前，先查有沒有已經跨店參照的舊資料，有的話先修資料，否則外鍵建不起來。</li>
+</ol>
+<h2>學到什麼</h2>
+<ul>
+<li><strong>先把每張表分類。</strong> 分店資料、全連鎖共用、共用但分店可不同；會員要不要共用，先問老闆。</li>
+<li><strong>分店條件集中在一個地方。</strong> 查詢和寫入都從分店範圍開始，方法參數裡不要有 <code>branchId</code>；參照其他資料時也走同一個範圍。</li>
+<li><strong>資料庫也擋一層。</strong> 分店資料之間的外鍵把 <code>branch_id</code> 一起比對，批次和手動改資料也繞不過去。</li>
+<li><strong>規則放設定表，不放 if。</strong> 設定鍵集中定義、啟動時檢查；唯一鍵裡別放會是 NULL 的欄位。</li>
+<li><strong>分店編號從登入來，每個請求都重查。</strong> 網址和表單帶來的值只當「想切換到哪」；跨店存取另開一個會留紀錄的入口。</li>
+<li><strong>隔離測試會隨著新資料表自動變多。</strong> 忘了標示的類別和資料表，在上線前就被抓出來。</li>
+</ul>
+<p>如果你的系統正要從一家店擴到多家店，或已經出現「看到別家店的資料」「開新店要改程式」這類狀況，問達工作室可以先盤點哪些查詢和資料表沒有分店條件、哪些規則寫死在程式裡，再把分店範圍、設定表和隔離測試補上。</p>
+<blockquote>
+<p>本文的 C# 示範程式在 Ubuntu 24.04 沙盒（.NET SDK 8.0.134）實際執行，資料放在記憶體的 <code>List</code> 代替資料表。文中的程式碼與執行時相同，只省略了每個檔案開頭的 <code>using Entities;</code>（<code>Models.cs</code> 開頭是 <code>namespace Entities;</code>），以及 <code>Models.cs</code> 的 <code>Groomer</code>、<code>Appointment</code>、<code>Customer</code> 類別；產生示範資料的 <code>Seed.cs</code> 與執行各情境的 <code>Program.cs</code> 沒有列出。圖中的輸出為實際輸出。「修正前」的測試結果，是把 <code>SmsLog</code> 的介面暫時拿掉後，用同一份程式執行的結果。SQL 在同一沙盒的 MariaDB 10.11.14 實際執行。EF Core 的 <code>HasQueryFilter</code>、<code>IgnoreQueryFilters()</code>、必要導覽屬性的提醒與 <code>Model.GetEntityTypes()</code>，取自 EF Core 官方文件，沒有在本文環境執行；MySQL 唯一鍵允許多個 NULL 取自 MySQL 官方文件、SQL Server 唯一索引只允許一個 NULL，兩者都沒有在本文環境執行。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2027 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
