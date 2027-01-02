@@ -144,7 +144,7 @@ PAGE = """<!DOCTYPE html>
 <body>
 <header class="top">
   <a class="brand" href="{root}">問達工作室</a>
-  <div class="top-right"><nav aria-label="頁面導覽"><a href="{root}">首頁</a><a href="{root}blog/">文章</a><a href="{root}#contact">預約診斷</a></nav>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="{root}">首頁</a><a href="{root}blog/">文章</a><a href="{root}works/">作品</a><a href="{root}#contact">預約診斷</a></nav>
   <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
 </header>
 <main class="wrap">
@@ -347,7 +347,7 @@ def build_all():
         encoding="utf-8")
 
     # sitemap
-    urls = [f"{SITE_URL}/", f"{SITE_URL}/blog/"] + [f"{SITE_URL}/blog/{p.slug}/" for p in posts]
+    urls = [f"{SITE_URL}/", f"{SITE_URL}/blog/", f"{SITE_URL}/works/"] + [f"{SITE_URL}/blog/{p.slug}/" for p in posts]
     (ROOT / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "\n".join(f"<url><loc>{u}</loc></url>" for u in urls) + "\n</urlset>\n", encoding="utf-8")
