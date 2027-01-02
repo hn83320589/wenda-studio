@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-KMQMQQSL"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>200 筆付款通知有 14 筆驗簽失敗，13 筆是 ATM 轉帳：webhook 驗簽要用收到的原始內容，別把 JSON 轉成物件再轉回去｜問達工作室</title>
+<meta name="description" content="一家網路商店接金流商的付款通知（webhook），驗過簽章就自動把訂單改成「已付款」。大部分訂單都正常，ATM 轉帳的訂單卻常常停在「待付款」。這篇用示範情境重現：程式先讓框架把 JSON 轉成物件，再序列化回字串算簽章，中文姓名被轉成 \uXXXX、撇號被轉成 \u0027，算出來的就不是金流商簽的那串位元組。文中比較三種寫法在六種情況下的結果，示範用原始位元組驗簽、先存原始內容再處理、用事件編號去重，以及換金鑰時怎麼補處理。C#、PHP 與 Node.js 程式都在沙盒實際執行過。">
+<meta property="og:title" content="200 筆付款通知有 14 筆驗簽失敗，13 筆是 ATM 轉帳：webhook 驗簽要用收到的原始內容，別把 JSON 轉成物件再轉回去｜問達工作室">
+<meta property="og:description" content="一家網路商店接金流商的付款通知（webhook），驗過簽章就自動把訂單改成「已付款」。大部分訂單都正常，ATM 轉帳的訂單卻常常停在「待付款」。這篇用示範情境重現：程式先讓框架把 JSON 轉成物件，再序列化回字串算簽章，中文姓名被轉成 \uXXXX、撇號被轉成 \u0027，算出來的就不是金流商簽的那串位元組。文中比較三種寫法在六種情況下的結果，示範用原始位元組驗簽、先存原始內容再處理、用事件編號去重，以及換金鑰時怎麼補處理。C#、PHP 與 Node.js 程式都在沙盒實際執行過。">
+<meta property="og:type" content="article">
+<meta name="color-scheme" content="light dark">
+<script>(function(){var t=null;try{t=localStorage.getItem("theme")}catch(e){}if(t!=="light"&&t!=="dark"){t=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}document.documentElement.setAttribute("data-theme",t)})();</script>
+<meta property="og:image" content="https://hn83320589.github.io/wenda-studio/blog/webhook-signature-raw-body/fig-1.png">
+<link rel="alternate" type="application/rss+xml" title="問達工作室文章" href="../../blog/feed.xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--mist:#FFFFFF;--pane:#DCEAE7;--edge:#2F7F78;--ink:#1B2B3A;--mute:#5A6B75;--amber:#C9861F;--white:#FFFFFF;
+--edge-rgb:47 127 120;--pane-rgb:220 234 231;--amber-rgb:201 134 31;
+--hand:"LXGW WenKai TC","Kaiti TC","BiauKai",serif;--sans:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+--mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace}
+:root[data-theme="dark"]{color-scheme:dark;--mist:#0F171D;--pane:#1A2832;--edge:#6CC0B5;--ink:#E4ECEE;--mute:#9DAEB6;--amber:#E2A84E;--white:#15212A;
+--edge-rgb:108 192 181;--pane-rgb:40 62 74;--amber-rgb:226 168 78}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.85;-webkit-font-smoothing:antialiased}
+a{color:var(--edge);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.wrap{width:min(760px,100% - 40px);margin-inline:auto}
+.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0;width:min(1080px,100% - 40px);margin-inline:auto}
+.brand{font-family:var(--hand);font-weight:700;font-size:1.2rem;color:var(--ink);text-decoration:none}
+.top nav a{margin-left:20px;color:var(--ink);text-decoration:none;font-size:.95rem}
+.top nav a:hover{color:var(--edge)}
+h1{font-family:var(--hand);font-size:clamp(1.9rem,4vw,2.6rem);line-height:1.3;margin:24px 0 10px}
+h2{font-family:var(--hand);font-size:1.55rem;line-height:1.4;margin:48px 0 12px}
+h3{font-size:1.12rem;margin:32px 0 8px}
+.meta{color:var(--mute);font-size:.92rem;margin-bottom:36px}
+.meta span+span::before{content:"／";margin:0 6px;color:rgb(var(--edge-rgb) / .5)}
+article p,article li{max-width:40em}
+article img{max-width:100%;height:auto}
+figure{margin:32px 0;text-align:center}
+figure img{background:#FFFFFF;border:1px solid rgb(var(--edge-rgb) / .3);border-radius:8px;padding:12px}
+figcaption{color:var(--mute);font-size:.9rem;margin-top:8px}
+code{font-family:var(--mono);font-size:.88em;background:rgb(var(--pane-rgb) / .8);padding:1px 5px;border-radius:4px}
+pre{background:#1B2B3A;border:1px solid rgb(var(--edge-rgb) / .2);color:#E6EEF0;padding:18px 20px;border-radius:8px;overflow-x:auto;line-height:1.6;font-size:.88rem}
+pre code{background:none;padding:0;color:inherit;font-size:inherit}
+blockquote{margin:24px 0;padding:4px 20px;border-left:3px solid var(--amber);background:rgb(var(--amber-rgb) / .08);color:var(--ink)}
+table{border-collapse:collapse;width:100%;margin:24px 0;font-size:.95rem;background:var(--white)}
+th,td{border:1px solid rgb(var(--edge-rgb) / .3);padding:8px 12px;text-align:left;vertical-align:top}
+th{background:var(--pane)}
+.note{color:var(--mute);font-size:.9rem}
+.post-end{margin:56px 0 24px;padding-top:24px;border-top:1px dashed rgb(var(--edge-rgb) / .45)}
+.list{list-style:none;padding:0;margin:0}
+.list li{padding:22px 0;border-bottom:1px solid rgb(var(--edge-rgb) / .22)}
+.list a.t{font-size:1.15rem;font-weight:700;color:var(--ink);text-decoration:none}
+.list a.t:hover{color:var(--edge)}
+.list .d{color:var(--mute);font-size:.88rem;display:block;margin-bottom:4px}
+.list p{margin:6px 0 0;color:var(--mute)}
+footer{padding:40px 0 56px;color:var(--mute);font-size:.88rem}
+.top-right{display:flex;align-items:center}
+.theme-toggle{display:inline-grid;place-items:center;width:36px;height:36px;margin-left:16px;border:1px solid rgb(var(--edge-rgb) / .35);border-radius:50%;background:transparent;color:var(--ink);cursor:pointer}
+.theme-toggle:hover{border-color:var(--edge);color:var(--edge)}
+.theme-toggle svg{width:17px;height:17px}.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}:root[data-theme="dark"] .theme-toggle .moon{display:block}
+@media (prefers-reduced-motion:no-preference){body{transition:background-color .25s ease,color .25s ease}}
+@media (max-width:600px){body{font-size:16px}.top nav a{margin-left:12px}.theme-toggle{margin-left:12px}}
+pre { line-height: 125%; }
+td.linenos .normal { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+span.linenos { color: inherit; background-color: transparent; padding-left: 5px; padding-right: 5px; }
+td.linenos .special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+span.linenos.special { color: #000000; background-color: #ffffc0; padding-left: 5px; padding-right: 5px; }
+.hl .hll { background-color: #49483e }
+.hl { background: #272822; color: #F8F8F2 }
+.hl .c { color: #959077 } /* Comment */
+.hl .err { color: #ED007E; background-color: #1E0010 } /* Error */
+.hl .esc { color: #F8F8F2 } /* Escape */
+.hl .g { color: #F8F8F2 } /* Generic */
+.hl .k { color: #66D9EF } /* Keyword */
+.hl .l { color: #AE81FF } /* Literal */
+.hl .n { color: #F8F8F2 } /* Name */
+.hl .o { color: #FF4689 } /* Operator */
+.hl .x { color: #F8F8F2 } /* Other */
+.hl .p { color: #F8F8F2 } /* Punctuation */
+.hl .ch { color: #959077 } /* Comment.Hashbang */
+.hl .cm { color: #959077 } /* Comment.Multiline */
+.hl .cp { color: #959077 } /* Comment.Preproc */
+.hl .cpf { color: #959077 } /* Comment.PreprocFile */
+.hl .c1 { color: #959077 } /* Comment.Single */
+.hl .cs { color: #959077 } /* Comment.Special */
+.hl .gd { color: #FF4689 } /* Generic.Deleted */
+.hl .ge { color: #F8F8F2; font-style: italic } /* Generic.Emph */
+.hl .ges { color: #F8F8F2; font-weight: bold; font-style: italic } /* Generic.EmphStrong */
+.hl .gr { color: #FF4689 } /* Generic.Error */
+.hl .gh { color: #F8F8F2 } /* Generic.Heading */
+.hl .gi { color: #A6E22E } /* Generic.Inserted */
+.hl .go { color: #66D9EF } /* Generic.Output */
+.hl .gp { color: #FF4689; font-weight: bold } /* Generic.Prompt */
+.hl .gs { color: #F8F8F2; font-weight: bold } /* Generic.Strong */
+.hl .gu { color: #959077 } /* Generic.Subheading */
+.hl .gt { color: #66D9EF } /* Generic.Traceback */
+.hl .kc { color: #66D9EF } /* Keyword.Constant */
+.hl .kd { color: #66D9EF } /* Keyword.Declaration */
+.hl .kn { color: #FF4689 } /* Keyword.Namespace */
+.hl .kp { color: #66D9EF } /* Keyword.Pseudo */
+.hl .kr { color: #66D9EF } /* Keyword.Reserved */
+.hl .kt { color: #66D9EF } /* Keyword.Type */
+.hl .ld { color: #E6DB74 } /* Literal.Date */
+.hl .m { color: #AE81FF } /* Literal.Number */
+.hl .s { color: #E6DB74 } /* Literal.String */
+.hl .na { color: #A6E22E } /* Name.Attribute */
+.hl .nb { color: #A6E22E } /* Name.Builtin */
+.hl .nc { color: #A6E22E } /* Name.Class */
+.hl .no { color: #66D9EF } /* Name.Constant */
+.hl .nd { color: #A6E22E } /* Name.Decorator */
+.hl .ni { color: #F8F8F2 } /* Name.Entity */
+.hl .ne { color: #A6E22E } /* Name.Exception */
+.hl .nf { color: #A6E22E } /* Name.Function */
+.hl .nl { color: #F8F8F2 } /* Name.Label */
+.hl .nn { color: #F8F8F2 } /* Name.Namespace */
+.hl .nx { color: #A6E22E } /* Name.Other */
+.hl .py { color: #F8F8F2 } /* Name.Property */
+.hl .nt { color: #FF4689 } /* Name.Tag */
+.hl .nv { color: #F8F8F2 } /* Name.Variable */
+.hl .ow { color: #FF4689 } /* Operator.Word */
+.hl .pm { color: #F8F8F2 } /* Punctuation.Marker */
+.hl .w { color: #F8F8F2 } /* Text.Whitespace */
+.hl .mb { color: #AE81FF } /* Literal.Number.Bin */
+.hl .mf { color: #AE81FF } /* Literal.Number.Float */
+.hl .mh { color: #AE81FF } /* Literal.Number.Hex */
+.hl .mi { color: #AE81FF } /* Literal.Number.Integer */
+.hl .mo { color: #AE81FF } /* Literal.Number.Oct */
+.hl .sa { color: #E6DB74 } /* Literal.String.Affix */
+.hl .sb { color: #E6DB74 } /* Literal.String.Backtick */
+.hl .sc { color: #E6DB74 } /* Literal.String.Char */
+.hl .dl { color: #E6DB74 } /* Literal.String.Delimiter */
+.hl .sd { color: #E6DB74 } /* Literal.String.Doc */
+.hl .s2 { color: #E6DB74 } /* Literal.String.Double */
+.hl .se { color: #AE81FF } /* Literal.String.Escape */
+.hl .sh { color: #E6DB74 } /* Literal.String.Heredoc */
+.hl .si { color: #E6DB74 } /* Literal.String.Interpol */
+.hl .sx { color: #E6DB74 } /* Literal.String.Other */
+.hl .sr { color: #E6DB74 } /* Literal.String.Regex */
+.hl .s1 { color: #E6DB74 } /* Literal.String.Single */
+.hl .ss { color: #E6DB74 } /* Literal.String.Symbol */
+.hl .bp { color: #A6E22E } /* Name.Builtin.Pseudo */
+.hl .fm { color: #A6E22E } /* Name.Function.Magic */
+.hl .vc { color: #F8F8F2 } /* Name.Variable.Class */
+.hl .vg { color: #F8F8F2 } /* Name.Variable.Global */
+.hl .vi { color: #F8F8F2 } /* Name.Variable.Instance */
+.hl .vm { color: #F8F8F2 } /* Name.Variable.Magic */
+.hl .il { color: #AE81FF } /* Literal.Number.Integer.Long */.hl pre{background:#1B2B3A}</style>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="../../">問達工作室</a>
+  <div class="top-right"><nav aria-label="頁面導覽"><a href="../../">首頁</a><a href="../../blog/">文章</a><a href="../../#contact">預約診斷</a></nav>
+  <button type="button" class="theme-toggle" aria-label="切換深色模式" aria-pressed="false"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button></div>
+</header>
+<main class="wrap">
+<article>
+<h1>200 筆付款通知有 14 筆驗簽失敗，13 筆是 ATM 轉帳：webhook 驗簽要用收到的原始內容，別把 JSON 轉成物件再轉回去</h1>
+<div class="meta"><span>2027-01-02</span><span>自動化</span></div>
+<p>一家網路商店用第三方金流收款。客人付款成功後，金流商會 POST 一則付款通知（webhook）到商店的 <code>/webhooks/payment</code>，header 裡帶一個簽章 <code>X-Signature: sha256=…</code>。商店的程式驗過簽章，就自動把訂單從「待付款」改成「已付款」，倉庫隔天早上照「已付款」名單出貨。</p>
+<p>這套流程跑了一年，客服每週都會接到幾通電話：「我已經轉帳了，訂單怎麼還是待付款？」客服到金流商後台一查，錢確實收到了，就手動把訂單改成已付款。大家以為是金流商偶爾漏送，直到有人把系統 log 裡的「簽章不符」拿出來數：一天 200 則付款通知，有 14 則驗簽失敗，其中 13 則是 ATM 轉帳。</p>
+<p>以下的系統名稱、帳號、時間都是虛構的示範情境。文中的 C# 程式在 Ubuntu 24.04 沙盒以 .NET 8（SDK 8.0.134、ASP.NET Core runtime 8.0.34）實際執行，金流商和商店都跑在同一台沙盒裡，用 <code>HttpClient</code> 真的送出 HTTP 請求；PHP 程式用 PHP 8.3.6、Node.js 指令用 Node.js 22.24.0 實際執行。輸出與文中相同。</p>
+<h2>先把失敗的分組：失敗的幾乎都是 ATM</h2>
+<p>原本的接收程式長這樣。它的邏輯看起來很合理：框架把 JSON 轉成 <code>PaymentEvent</code> 物件，程式再把物件序列化成字串，用共用金鑰算 HMAC-SHA256，跟 header 裡的簽章比對：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 寫法 1：原本的寫法。先讓框架把 JSON 轉成物件，再序列化回字串算簽章</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="n">IResult</span><span class="w"> </span><span class="nf">V1</span><span class="p">(</span><span class="n">PaymentEvent</span><span class="w"> </span><span class="n">evt</span><span class="p">,</span><span class="w"> </span><span class="n">HttpRequest</span><span class="w"> </span><span class="n">req</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">sig</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">req</span><span class="p">.</span><span class="n">Headers</span><span class="p">[</span><span class="s">"X-Signature"</span><span class="p">].</span><span class="n">ToString</span><span class="p">().</span><span class="n">Replace</span><span class="p">(</span><span class="s">"sha256="</span><span class="p">,</span><span class="w"> </span><span class="s">""</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">body</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">JsonSerializer</span><span class="p">.</span><span class="n">Serialize</span><span class="p">(</span><span class="n">evt</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">hash</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">HMACSHA256</span><span class="p">.</span><span class="n">HashData</span><span class="p">(</span><span class="n">Secret</span><span class="p">,</span><span class="w"> </span><span class="n">Encoding</span><span class="p">.</span><span class="n">UTF8</span><span class="p">.</span><span class="n">GetBytes</span><span class="p">(</span><span class="n">body</span><span class="p">));</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">Convert</span><span class="p">.</span><span class="n">ToHexString</span><span class="p">(</span><span class="n">hash</span><span class="p">).</span><span class="n">ToLowerInvariant</span><span class="p">()</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="n">sig</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">Log</span><span class="p">.</span><span class="n">Reject</span><span class="p">(</span><span class="s">"v1"</span><span class="p">,</span><span class="w"> </span><span class="n">evt</span><span class="p">.</span><span class="n">EventId</span><span class="p">,</span><span class="w"> </span><span class="n">evt</span><span class="p">.</span><span class="n">Method</span><span class="p">,</span><span class="w"> </span><span class="n">body</span><span class="p">);</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Unauthorized</span><span class="p">();</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">Orders</span><span class="p">.</span><span class="n">MarkPaid</span><span class="p">(</span><span class="n">evt</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Ok</span><span class="p">();</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p><code>PaymentEvent</code> 的欄位順序、名稱都和金流商送來的一樣（用 <code>[JsonPropertyName("payer_name")]</code> 對應）。示範的金流商一天送出 200 則通知：187 則信用卡、持卡人姓名是英文；13 則 ATM 轉帳、付款人是中文姓名；另外有一位持卡人叫 <code>KEVIN O'NEIL</code>。全部送到寫法 1：</p>
+<figure><img src="fig-1.png" alt="實際執行結果：200 筆付款通知有 14 筆驗簽失敗，ATM 轉帳 13 筆全部失敗，信用卡只失敗 1 筆" loading="lazy"><figcaption>實際執行結果：200 筆付款通知有 14 筆驗簽失敗，ATM 轉帳 13 筆全部失敗，信用卡只失敗 1 筆</figcaption></figure>
+<p>如果失敗是隨機的（網路斷線、金流商偶發錯誤），應該平均分散在各種付款方式。ATM 13 筆全部失敗、信用卡 187 筆只失敗 1 筆，代表失敗跟內容有關。先分組再看個別的案子，是這類「偶爾失敗」問題最快的第一步。</p>
+<h2>把兩邊拿去算簽章的內容印出來</h2>
+<p>HMAC 的特性是：輸入差一個位元組，算出來的簽章就完全不同。所以不用猜，直接把「金流商簽章用的內容」和「我們拿去算的內容」並排印出來。寫法 1 在驗簽失敗時會把重新序列化的字串記進 log，拿第 7 筆（ATM 轉帳）來比：</p>
+<figure><img src="fig-2.png" alt="實際執行結果：同一筆通知，金流商簽的是 181 bytes，寫法 1 算的是 190 bytes，差在付款人姓名被轉成 \uXXXX" loading="lazy"><figcaption>實際執行結果：同一筆通知，金流商簽的是 181 bytes，寫法 1 算的是 190 bytes，差在付款人姓名被轉成 \uXXXX</figcaption></figure>
+<p>原因找到了：<code>System.Text.Json</code> 預設的編碼器會把非 ASCII 字元轉成 <code>\uXXXX</code>，也會跳脫 <code>'</code>、<code>&lt;</code>、<code>&gt;</code>、<code>&amp;</code>、<code>+</code> 這些在 HTML 裡有特殊意義的字元（沙盒裡把 <code>林 ' &lt; &gt; &amp; + " / é</code> 序列化，除了空白和 <code>/</code>，每個字元都被轉成 <code>\uXXXX</code>；改用 <code>UnsafeRelaxedJsonEscaping</code> 則只剩 <code>"</code> 被跳脫成 <code>\"</code>）。一個中文字在 UTF-8 是 3 bytes，變成 <code>\uXXXX</code> 是 6 bytes，三個字剛好多 9 bytes。轉成物件再轉回 JSON，對程式來說是「同樣的資料」，對 HMAC 來說是完全不同的輸入。</p>
+<p>金流商那一側沒有跳脫，這在 .NET 以外的語言很常見。例如 Node.js 的 <code>JSON.stringify</code>，輸出和示範金流商送出的位元組一模一樣：</p>
+<div class="hl"><pre><span></span><code>$ node -e 'console.log(JSON.stringify({event_id:"evt_0007",type:"payment.succeeded",order_no:"A10210007",amount:559,currency:"TWD",method:"ATM",payer_name:"林志豪",paid_at:"2026-10-21T09:21:00+08:00"}))'
+{"event_id":"evt_0007","type":"payment.succeeded","order_no":"A10210007","amount":559,"currency":"TWD","method":"ATM","payer_name":"林志豪","paid_at":"2026-10-21T09:21:00+08:00"}
+</code></pre></div>
+
+<p>PHP 的 <code>json_encode</code> 預設也會把中文轉成 <code>\uXXXX</code>（小寫十六進位），<code>/</code> 也會變成 <code>\/</code>（沙盒裡 <code>json_encode("林 / é")</code> 的結果是 <code>"\u6797 \/ \u00e9"</code>），所以 Laravel 裡寫成 <code>json_encode($request-&gt;all())</code> 再算簽章，一樣會踩到：</p>
+<div class="hl"><pre><span></span><code><span class="cp">&lt;?php</span>
+<span class="nv">$secret</span> <span class="o">=</span> <span class="s1">'whsec_demo_only_1234'</span><span class="p">;</span>
+<span class="nv">$raw</span> <span class="o">=</span> <span class="s1">'{"event_id":"evt_0007","type":"payment.succeeded","order_no":"A10210007","amount":559,"currency":"TWD","method":"ATM","payer_name":"林志豪","paid_at":"2026-10-21T09:21:00+08:00"}'</span><span class="p">;</span>
+<span class="nv">$header</span> <span class="o">=</span> <span class="s1">'sha256='</span> <span class="o">.</span> <span class="nb">hash_hmac</span><span class="p">(</span><span class="s1">'sha256'</span><span class="p">,</span> <span class="nv">$raw</span><span class="p">,</span> <span class="nv">$secret</span><span class="p">);</span>
+
+<span class="c1">// 錯的：解析後再 json_encode 回去（Laravel 裡常見的 json_encode($request-&gt;all())）</span>
+<span class="nv">$reencoded</span> <span class="o">=</span> <span class="nb">json_encode</span><span class="p">(</span><span class="nb">json_decode</span><span class="p">(</span><span class="nv">$raw</span><span class="p">,</span> <span class="k">true</span><span class="p">));</span>
+<span class="k">echo</span> <span class="s2">"重新編碼："</span><span class="p">,</span> <span class="nv">$reencoded</span><span class="p">,</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+<span class="k">echo</span> <span class="s2">"重新編碼後驗簽："</span><span class="p">,</span> <span class="nb">hash_equals</span><span class="p">(</span><span class="nv">$header</span><span class="p">,</span> <span class="s1">'sha256='</span> <span class="o">.</span> <span class="nb">hash_hmac</span><span class="p">(</span><span class="s1">'sha256'</span><span class="p">,</span> <span class="nv">$reencoded</span><span class="p">,</span> <span class="nv">$secret</span><span class="p">))</span> <span class="o">?</span> <span class="s1">'通過'</span> <span class="o">:</span> <span class="s1">'失敗'</span><span class="p">,</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+
+<span class="c1">// 對的：用原始內容驗簽（Laravel 用 $request-&gt;getContent() 取得）</span>
+<span class="k">echo</span> <span class="s2">"原始內容驗簽："</span><span class="p">,</span> <span class="nb">hash_equals</span><span class="p">(</span><span class="nv">$header</span><span class="p">,</span> <span class="s1">'sha256='</span> <span class="o">.</span> <span class="nb">hash_hmac</span><span class="p">(</span><span class="s1">'sha256'</span><span class="p">,</span> <span class="nv">$raw</span><span class="p">,</span> <span class="nv">$secret</span><span class="p">))</span> <span class="o">?</span> <span class="s1">'通過'</span> <span class="o">:</span> <span class="s1">'失敗'</span><span class="p">,</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">;</span>
+</code></pre></div>
+
+<div class="hl"><pre><span></span><code>$ php verify.php
+重新編碼：{"event_id":"evt_0007","type":"payment.succeeded","order_no":"A10210007","amount":559,"currency":"TWD","method":"ATM","payer_name":"\u6797\u5fd7\u8c6a","paid_at":"2026-10-21T09:21:00+08:00"}
+重新編碼後驗簽：失敗
+原始內容驗簽：通過
+</code></pre></div>
+
+<p>（PHP 只用 CLI 執行了上面這段；Laravel 的 <code>$request-&gt;getContent()</code> 沒有在沙盒的 Laravel 專案裡實測。）</p>
+<figure><img src="fig-3.svg" alt="位元組在哪裡變了：金流商簽的是送出的原始位元組，寫法 1 算的是轉成物件再轉回來的新字串" loading="lazy"><figcaption>位元組在哪裡變了：金流商簽的是送出的原始位元組，寫法 1 算的是轉成物件再轉回來的新字串</figcaption></figure>
+<h2>換掉編碼器，只是把問題延後</h2>
+<p>網路上針對「中文被轉成 \uXXXX」最常見的建議，是序列化時改用 <code>UnsafeRelaxedJsonEscaping</code> 這個編碼器：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 寫法 2：網路上常見的「修法」：序列化時不要跳脫中文</span>
+<span class="k">static</span><span class="w"> </span><span class="k">readonly</span><span class="w"> </span><span class="n">JsonSerializerOptions</span><span class="w"> </span><span class="n">Relaxed</span><span class="w"> </span><span class="o">=</span>
+<span class="w">    </span><span class="k">new</span><span class="p">()</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">Encoder</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">JavaScriptEncoder</span><span class="p">.</span><span class="n">UnsafeRelaxedJsonEscaping</span><span class="w"> </span><span class="p">};</span>
+
+<span class="kt">var</span><span class="w"> </span><span class="n">body</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">JsonSerializer</span><span class="p">.</span><span class="n">Serialize</span><span class="p">(</span><span class="n">evt</span><span class="p">,</span><span class="w"> </span><span class="n">Relaxed</span><span class="p">);</span><span class="w">   </span><span class="c1">// 其餘和寫法 1 相同</span>
+</code></pre></div>
+
+<p>換上去之後，那一天的 200 筆全部通過，看起來修好了。但驗簽還是建立在「重新序列化出來的字串，剛好和金流商送的一模一樣」這個前提上。欄位順序、空白、數字寫法、欄位多寡，任何一項不同都會失敗。示範其中一種：金流商某天在通知裡加了一個新欄位 <code>installments</code>（分期期數），<code>PaymentEvent</code> 沒有這個屬性，轉成物件時被丟掉，重算的字串就少了一段（<code>diff2</code> 同一次執行的後半段輸出）：</p>
+<div class="hl"><pre><span></span><code>v2，金流商新增欄位：
+  收到：{"event_id":"evt_0004","type":"payment.succeeded","order_no":"A10210004","amount":448,"currency":"TWD","method":"CARD","payer_name":"CHANG WEI","installments":0,"paid_at":"2026-10-21T14:05:00+08:00"}
+  重算：{"event_id":"evt_0004","type":"payment.succeeded","order_no":"A10210004","amount":448,"currency":"TWD","method":"CARD","payer_name":"CHANG WEI","paid_at":"2026-10-21T14:05:00+08:00"}
+</code></pre></div>
+
+<p>這次不是 7% 的通知失敗，是新欄位上線那一刻起 100% 失敗。很多 API 把新增欄位視為相容的變更，不一定會事先通知。欄位順序、空白與數字寫法這三種情況本文沒有逐一執行，道理相同：只要重算的位元組跟收到的不同，簽章就對不上。</p>
+<h2>正確做法：先用原始位元組驗簽，驗過了才轉成物件</h2>
+<p>簽章保護的是「金流商送出的那串位元組」，所以驗簽也要用收到的那串位元組，不經過任何解析。驗過之後，再從同一串位元組轉成物件：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 寫法 3：用收到的原始位元組驗簽，驗過了才轉成物件</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="n">Task</span><span class="o">&lt;</span><span class="n">IResult</span><span class="o">&gt;</span><span class="w"> </span><span class="n">V3</span><span class="p">(</span><span class="n">HttpRequest</span><span class="w"> </span><span class="n">req</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">req</span><span class="p">.</span><span class="n">ContentLength</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">64</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1024</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">StatusCode</span><span class="p">(</span><span class="mi">413</span><span class="p">);</span>
+<span class="w">    </span><span class="k">using</span><span class="w"> </span><span class="nn">var</span><span class="w"> </span><span class="n">ms</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">MemoryStream</span><span class="p">();</span>
+<span class="w">    </span><span class="k">await</span><span class="w"> </span><span class="n">req</span><span class="p">.</span><span class="n">Body</span><span class="p">.</span><span class="n">CopyToAsync</span><span class="p">(</span><span class="n">ms</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">byte</span><span class="p">[]</span><span class="w"> </span><span class="n">raw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ms</span><span class="p">.</span><span class="n">ToArray</span><span class="p">();</span>
+
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">Signature</span><span class="p">.</span><span class="n">Verify</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span><span class="w"> </span><span class="n">req</span><span class="p">.</span><span class="n">Headers</span><span class="p">[</span><span class="s">"X-Signature"</span><span class="p">].</span><span class="n">ToString</span><span class="p">(),</span><span class="w"> </span><span class="n">Secret</span><span class="p">))</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">Log</span><span class="p">.</span><span class="n">Reject</span><span class="p">(</span><span class="s">"v3"</span><span class="p">,</span><span class="w"> </span><span class="s">"?"</span><span class="p">,</span><span class="w"> </span><span class="s">"?"</span><span class="p">,</span><span class="w"> </span><span class="n">Encoding</span><span class="p">.</span><span class="n">UTF8</span><span class="p">.</span><span class="n">GetString</span><span class="p">(</span><span class="n">raw</span><span class="p">));</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Unauthorized</span><span class="p">();</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">evt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">JsonSerializer</span><span class="p">.</span><span class="n">Deserialize</span><span class="o">&lt;</span><span class="n">PaymentEvent</span><span class="o">&gt;</span><span class="p">(</span><span class="n">raw</span><span class="p">)</span><span class="o">!</span><span class="p">;</span>
+<span class="w">    </span><span class="n">Orders</span><span class="p">.</span><span class="n">MarkPaid</span><span class="p">(</span><span class="n">evt</span><span class="p">);</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Ok</span><span class="p">();</span>
+<span class="p">}</span>
+
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">class</span><span class="w"> </span><span class="nc">Signature</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="c1">// header 格式：sha256=&lt;64 個十六進位字元&gt;</span>
+<span class="w">    </span><span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="kt">bool</span><span class="w"> </span><span class="nf">Verify</span><span class="p">(</span><span class="kt">byte</span><span class="p">[]</span><span class="w"> </span><span class="n">raw</span><span class="p">,</span><span class="w"> </span><span class="kt">string</span><span class="w"> </span><span class="n">header</span><span class="p">,</span><span class="w"> </span><span class="k">params</span><span class="w"> </span><span class="kt">byte</span><span class="p">[][]</span><span class="w"> </span><span class="n">secrets</span><span class="p">)</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">header</span><span class="p">.</span><span class="n">StartsWith</span><span class="p">(</span><span class="s">"sha256="</span><span class="p">,</span><span class="w"> </span><span class="n">StringComparison</span><span class="p">.</span><span class="n">Ordinal</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="k">false</span><span class="p">;</span>
+<span class="w">        </span><span class="kt">byte</span><span class="p">[]</span><span class="w"> </span><span class="n">expected</span><span class="p">;</span>
+<span class="w">        </span><span class="k">try</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">expected</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Convert</span><span class="p">.</span><span class="n">FromHexString</span><span class="p">(</span><span class="n">header</span><span class="p">.</span><span class="n">AsSpan</span><span class="p">(</span><span class="mi">7</span><span class="p">));</span><span class="w"> </span><span class="p">}</span><span class="w">   </span><span class="c1">// 大小寫都接受</span>
+<span class="w">        </span><span class="k">catch</span><span class="w"> </span><span class="p">(</span><span class="n">FormatException</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="k">false</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+
+<span class="w">        </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">secret</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">secrets</span><span class="p">)</span>
+<span class="w">        </span><span class="p">{</span>
+<span class="w">            </span><span class="kt">var</span><span class="w"> </span><span class="n">actual</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">HMACSHA256</span><span class="p">.</span><span class="n">HashData</span><span class="p">(</span><span class="n">secret</span><span class="p">,</span><span class="w"> </span><span class="n">raw</span><span class="p">);</span>
+<span class="w">            </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">CryptographicOperations</span><span class="p">.</span><span class="n">FixedTimeEquals</span><span class="p">(</span><span class="n">actual</span><span class="p">,</span><span class="w"> </span><span class="n">expected</span><span class="p">))</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="k">true</span><span class="p">;</span>
+<span class="w">        </span><span class="p">}</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="k">false</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>和寫法 1 相比，除了改用原始位元組，還順手改了三個地方：</p>
+<ul>
+<li><strong>比對前先把十六進位轉成位元組。</strong> 寫法 1 用 <code>ToLowerInvariant()</code> 後比字串，金流商哪天改送大寫十六進位就全部失敗；<code>Convert.FromHexString</code> 大小寫都接受。</li>
+<li><strong>用固定時間比對（<code>FixedTimeEquals</code>）。</strong> 一般的 <code>==</code> 遇到第一個不同的字元就停，回應時間會透露「前面幾個字元對了」。固定時間比對不管哪裡不同，花的時間都一樣。</li>
+<li><strong><code>secrets</code> 可以放不只一把金鑰。</strong> 換金鑰時，新、舊兩把同時接受一段時間，下面會用到。</li>
+</ul>
+<p>這個示範的接收端是 ASP.NET Core minimal API，handler 參數裡沒有綁定 body 的物件，所以可以直接讀 <code>Request.Body</code>。用 MVC controller 且 action 參數已經有 <code>[FromBody]</code> 時，body 會先被框架讀掉，要改成不綁定 body 的 action 自己讀，或在 model binding 之前（例如 middleware 裡）呼叫 <code>Request.EnableBuffering()</code>，讀完把 <code>Position</code> 設回 0；這兩種寫法本文沒有實際執行。</p>
+<p>三種寫法在六種情況下的結果：</p>
+<figure><img src="fig-4.png" alt="實際執行結果：三種寫法都擋得下被竄改和簽錯的通知；合法的通知只有寫法 3 四種都收得下" loading="lazy"><figcaption>實際執行結果：三種寫法都擋得下被竄改和簽錯的通知；合法的通知只有寫法 3 四種都收得下</figcaption></figure>
+<p>寫法 1 和寫法 2 都擋得下竄改，所以在測試環境用「改一個字看會不會被擋」來驗收，三種寫法都會過關。要測的是另一半：內容有中文、有符號、多了欄位的合法通知收不收得下。</p>
+<p>寫法 3 接收同一天的 200 筆：</p>
+<div class="hl"><pre><span></span><code>$ ./webhook-demo day v3
+== v3：送出 200 筆付款通知 ==
+驗簽通過 200 筆，驗簽失敗（回 401）0 筆
+  ATM ：送出  13 筆，失敗  0 筆
+  CARD：送出 187 筆，失敗  0 筆
+訂單仍是「待付款」：0 張
+</code></pre></div>
+
+<p>要找自己的系統有沒有同樣的寫法，可以搜尋算 HMAC 的地方，看它前面一兩行拿去算的是什麼。示範專案的結果如下：<code>Provider.cs</code> 是模擬的金流商；<code>Receivers.cs</code> 第 16、34 行是寫法 1、2，拿去算的是 <code>Serialize</code> 出來的字串；第 75 行是寫法 3，拿去算的是 <code>raw</code>：</p>
+<div class="hl"><pre><span></span><code>$ grep -rn -B1 "HMACSHA256.HashData" --include=*.cs .
+./Provider.cs-46-    public static string Sign(byte[] body, byte[]? secret = null) =&gt;
+./Provider.cs:47:        "sha256=" + Convert.ToHexString(HMACSHA256.HashData(secret ?? Secret, body)).ToLowerInvariant();
+--
+./Receivers.cs-15-        var body = JsonSerializer.Serialize(evt);
+./Receivers.cs:16:        var hash = HMACSHA256.HashData(Secret, Encoding.UTF8.GetBytes(body));
+--
+./Receivers.cs-33-        var body = JsonSerializer.Serialize(evt, Relaxed);
+./Receivers.cs:34:        var hash = HMACSHA256.HashData(Secret, Encoding.UTF8.GetBytes(body));
+--
+./Receivers.cs-74-        {
+./Receivers.cs:75:            var actual = HMACSHA256.HashData(secret, raw);
+</code></pre></div>
+
+<p>PHP 專案可以改搜尋 <code>hash_hmac</code>，看第二個參數是不是 <code>$request-&gt;getContent()</code> 或 <code>file_get_contents('php://input')</code>。</p>
+<p>也要回頭看金流商文件，確認它簽的到底是什麼。本文示範的是「對整個 body 算 HMAC-SHA256」，GitHub 的 webhook 也是這種做法（依 GitHub 官方文件：header 是 <code>X-Hub-Signature-256</code>，內容是 <code>sha256=</code> 加上對 payload 算的 HMAC 十六進位字串，並建議用固定時間比對）。有些服務會把時間戳一起放進簽章內容，用來擋重送的舊請求；有些表單格式的通知，則是把欄位照規定排序、組成字串再算。那種情況要完全照文件的組法，不能自己重新組。</p>
+<h2>卡住的訂單怎麼補：先存原始內容，再驗簽、再處理</h2>
+<p>修好驗簽之後，還有兩件事：已經卡住的訂單，以及下次驗簽又因為別的原因失敗時，怎麼補得回來。</p>
+<p>卡住的 14 張，舊程式只在 log 留了 <code>event_id</code> 和重算後的字串，原始內容沒有留。簽章對不上時，重算後的字串也沒辦法拿來補。能做的只有到金流商後台逐筆確認付款狀態，或用後台的重送功能、查詢 API 再要一次（各家金流商提供的功能不同，本文沒有實際操作任何金流商後台）。客服之前手動改過的訂單，也要一起對一次，確認金額和付款紀錄相符。</p>
+<p>之後的做法是：收到通知時，不管簽章對不對，先把原始位元組和 header 存進一張收件匣表，再驗簽，驗過才處理；處理時用 <code>event_id</code> 去重，金流商重送同一則通知也只會處理一次：</p>
+<div class="hl"><pre><span></span><code><span class="c1">// 收件匣：不論驗簽結果，先把原始內容和 header 存下來</span>
+<span class="k">public</span><span class="w"> </span><span class="k">static</span><span class="w"> </span><span class="k">async</span><span class="w"> </span><span class="n">Task</span><span class="o">&lt;</span><span class="n">IResult</span><span class="o">&gt;</span><span class="w"> </span><span class="n">Receive</span><span class="p">(</span><span class="n">HttpRequest</span><span class="w"> </span><span class="n">req</span><span class="p">)</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">req</span><span class="p">.</span><span class="n">ContentLength</span><span class="w"> </span><span class="k">is</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mi">64</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="mi">1024</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">StatusCode</span><span class="p">(</span><span class="mi">413</span><span class="p">);</span>
+<span class="w">    </span><span class="k">using</span><span class="w"> </span><span class="nn">var</span><span class="w"> </span><span class="n">ms</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">MemoryStream</span><span class="p">();</span>
+<span class="w">    </span><span class="k">await</span><span class="w"> </span><span class="n">req</span><span class="p">.</span><span class="n">Body</span><span class="p">.</span><span class="n">CopyToAsync</span><span class="p">(</span><span class="n">ms</span><span class="p">);</span>
+<span class="w">    </span><span class="kt">var</span><span class="w"> </span><span class="n">entry</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">new</span><span class="w"> </span><span class="n">InboxEntry</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">Raw</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">ms</span><span class="p">.</span><span class="n">ToArray</span><span class="p">(),</span>
+<span class="w">        </span><span class="n">SignatureHeader</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">req</span><span class="p">.</span><span class="n">Headers</span><span class="p">[</span><span class="s">"X-Signature"</span><span class="p">].</span><span class="n">ToString</span><span class="p">(),</span>
+<span class="w">        </span><span class="n">ReceivedAt</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">DateTime</span><span class="p">.</span><span class="n">Now</span><span class="p">,</span>
+<span class="w">    </span><span class="p">};</span>
+<span class="w">    </span><span class="k">lock</span><span class="w"> </span><span class="p">(</span><span class="n">Entries</span><span class="p">)</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">entry</span><span class="p">.</span><span class="n">Id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">Entries</span><span class="p">.</span><span class="n">Count</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="p">;</span><span class="w"> </span><span class="n">Entries</span><span class="p">.</span><span class="n">Add</span><span class="p">(</span><span class="n">entry</span><span class="p">);</span><span class="w"> </span><span class="p">}</span><span class="w">   </span><span class="c1">// 1. 先存</span>
+
+<span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="n">Signature</span><span class="p">.</span><span class="n">Verify</span><span class="p">(</span><span class="n">entry</span><span class="p">.</span><span class="n">Raw</span><span class="p">,</span><span class="w"> </span><span class="n">entry</span><span class="p">.</span><span class="n">SignatureHeader</span><span class="p">,</span><span class="w"> </span><span class="n">Secrets</span><span class="p">))</span><span class="w">      </span><span class="c1">// 2. 再驗</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">entry</span><span class="p">.</span><span class="n">Status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s">"驗簽失敗"</span><span class="p">;</span>
+<span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Unauthorized</span><span class="p">();</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="n">Process</span><span class="p">(</span><span class="n">entry</span><span class="p">);</span><span class="w">                                                        </span><span class="c1">// 3. 驗過才處理</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="n">Results</span><span class="p">.</span><span class="n">Ok</span><span class="p">();</span>
+<span class="p">}</span>
+
+<span class="c1">// 修正設定後：把驗簽失敗的那幾筆用現在的金鑰重新驗一次</span>
+<span class="k">public</span><span class="w"> </span><span class="nf">static</span><span class="w"> </span><span class="p">(</span><span class="kt">int</span><span class="w"> </span><span class="n">Checked</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">Processed</span><span class="p">,</span><span class="w"> </span><span class="kt">int</span><span class="w"> </span><span class="n">StillFailed</span><span class="p">)</span><span class="w"> </span><span class="n">Replay</span><span class="p">()</span>
+<span class="p">{</span>
+<span class="w">    </span><span class="kt">int</span><span class="w"> </span><span class="n">chk</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="n">bad</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mi">0</span><span class="p">;</span>
+<span class="w">    </span><span class="k">foreach</span><span class="w"> </span><span class="p">(</span><span class="kt">var</span><span class="w"> </span><span class="n">e</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="n">Entries</span><span class="p">.</span><span class="n">Where</span><span class="p">(</span><span class="n">e</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">Status</span><span class="w"> </span><span class="o">==</span><span class="w"> </span><span class="s">"驗簽失敗"</span><span class="p">).</span><span class="n">ToList</span><span class="p">())</span>
+<span class="w">    </span><span class="p">{</span>
+<span class="w">        </span><span class="n">chk</span><span class="o">++</span><span class="p">;</span>
+<span class="w">        </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="n">Signature</span><span class="p">.</span><span class="n">Verify</span><span class="p">(</span><span class="n">e</span><span class="p">.</span><span class="n">Raw</span><span class="p">,</span><span class="w"> </span><span class="n">e</span><span class="p">.</span><span class="n">SignatureHeader</span><span class="p">,</span><span class="w"> </span><span class="n">Secrets</span><span class="p">))</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="n">Process</span><span class="p">(</span><span class="n">e</span><span class="p">);</span><span class="w"> </span><span class="n">ok</span><span class="o">++</span><span class="p">;</span><span class="w"> </span><span class="p">}</span>
+<span class="w">        </span><span class="k">else</span><span class="w"> </span><span class="n">bad</span><span class="o">++</span><span class="p">;</span>
+<span class="w">    </span><span class="p">}</span>
+<span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="p">(</span><span class="n">chk</span><span class="p">,</span><span class="w"> </span><span class="n">ok</span><span class="p">,</span><span class="w"> </span><span class="n">bad</span><span class="p">);</span>
+<span class="p">}</span>
+</code></pre></div>
+
+<p>示範用記憶體裡的 <code>List</code> 代替資料表，<code>Orders.MarkPaid</code> 用一個 <code>HashSet</code> 記已處理的 <code>event_id</code>。正式系統要存進資料庫，<code>event_id</code> 設唯一索引，做法和<a href="https://hn83320589.github.io/wenda-studio/blog/idempotency-key-double-submit/">〈按一次結帳卻成立兩張訂單〉</a>那篇的冪等鍵相同。收件匣裡的驗簽失敗紀錄只用來重新驗證，不能跳過驗簽直接處理；存下來的內容含有付款人姓名，保存期限與存取權限要和訂單資料一樣管理。</p>
+<p>用一個常見的情況試一次：金流商後台換了簽章金鑰，商店的設定晚了一段時間才換。12 則通知裡，前 4 則用舊金鑰、後 8 則用新金鑰：</p>
+<figure><img src="fig-5.png" alt="實際執行結果：換金鑰期間 8 筆驗簽失敗，原始內容都在收件匣；設定改成新、舊金鑰都接受後重新驗證，8 筆補處理完成，金流商重送的那一則被 event_id 擋下" loading="lazy"><figcaption>實際執行結果：換金鑰期間 8 筆驗簽失敗，原始內容都在收件匣；設定改成新、舊金鑰都接受後重新驗證，8 筆補處理完成，金流商重送的那一則被 event_id 擋下</figcaption></figure>
+<p>如果一開始就有收件匣，這次 ATM 訂單的事故也一樣：改完驗簽程式，把收件匣裡驗簽失敗的那幾筆重新驗一次，就能補處理，不用一張一張到金流商後台查。</p>
+<p>另外兩件小事也值得一起補上：</p>
+<ul>
+<li><strong>驗簽失敗的比例要有人看。</strong> 一天 14 則「簽章不符」在 log 裡躺了一年，是因為沒有人每天看這個數字。收件匣有狀態欄，每天算一次驗簽失敗的筆數，超過 0 就通知，比等客人打電話早得多。</li>
+<li><strong>每天用另一條路對一次帳。</strong> 驗簽修好了，也可能有通知根本沒送到。每天把「建立超過一段時間、仍是待付款」的訂單列出來，跟金流商的交易紀錄（後台匯出或查詢 API）比對一次。</li>
+</ul>
+<h2>排查流程</h2>
+<p>下次遇到「付款通知偶爾驗簽失敗」，可以照這個順序查：</p>
+<figure><img src="fig-6.svg" alt="付款通知偶爾驗簽失敗時的排查順序" loading="lazy"><figcaption>付款通知偶爾驗簽失敗時的排查順序</figcaption></figure>
+<h2>結論</h2>
+<ul>
+<li><strong>「偶爾失敗」先分組。</strong> 失敗集中在 ATM 轉帳，代表問題在內容，不是網路。</li>
+<li><strong>簽章保護的是位元組，不是資料。</strong> 轉成物件再轉回 JSON，對程式來說是同樣的資料，對 HMAC 是不同的輸入；.NET 的 <code>System.Text.Json</code> 和 PHP 的 <code>json_encode</code> 預設都會把中文轉成 <code>\uXXXX</code>。</li>
+<li><strong>換編碼器只是把問題延後。</strong> 欄位順序、空白、數字寫法、新欄位，任何一項不同都會讓重算的字串對不上。</li>
+<li><strong>用收到的原始位元組驗簽，驗過了才轉成物件。</strong> 比對前把十六進位轉成位元組，用固定時間比對；換金鑰期間新、舊兩把都接受。</li>
+<li><strong>先存原始內容，再驗簽、再處理。</strong> 驗簽邏輯或金鑰設定出錯時，改完重新驗證就能補回來；用 <code>event_id</code> 去重，金流商重送也不會重複入帳。</li>
+<li><strong>驗收要測合法的通知收不收得下。</strong> 只測「竄改會被擋」，三種寫法都會過關。</li>
+</ul>
+<p>如果你的系統也有「大部分正常、偶爾幾筆對不上」的串接，問達工作室可以先把失敗的紀錄分組、找出共同點，再把驗證、收件匣和每日對帳一起補上。</p>
+<blockquote>
+<p>本文的 <code>webhook-demo</code>（三種接收寫法、收件匣與模擬金流商）在 Ubuntu 24.04 沙盒以 .NET SDK 8.0.134、ASP.NET Core runtime 8.0.34 實際執行，<code>verify.php</code> 與 <code>json_encode</code> 用 PHP 8.3.6 CLI、<code>JSON.stringify</code> 用 Node.js 22.24.0 實際執行，兩種編碼器的跳脫結果也用同一版 .NET 另寫一支小程式實際執行，文中的輸出與實際輸出相同；金流商是同一支程式裡模擬的，付款資料與姓名都是虛構的。MVC controller 搭配 <code>[FromBody]</code> 或 <code>Request.EnableBuffering()</code> 的寫法、Laravel 的 <code>$request-&gt;getContent()</code>、欄位順序／空白／數字寫法不同的三種情況、金流商後台的重送與查詢功能都沒有實際執行；GitHub webhook 的簽章格式是依 GitHub 官方文件整理，沒有實測。</p>
+</blockquote>
+<div class="post-end note">問達工作室｜系統救火與自動化・<a href="../../">服務說明</a>・<a href="../../blog/">更多文章</a></div>
+</article>
+</main>
+<footer class="wrap">© 2027 問達工作室・<a href="../../blog/feed.xml">RSS</a></footer>
+<script>(function(){var b=document.querySelector(".theme-toggle"),r=document.documentElement;function sync(){b.setAttribute("aria-pressed",r.getAttribute("data-theme")==="dark"?"true":"false")}sync();b.addEventListener("click",function(){var n=r.getAttribute("data-theme")==="dark"?"light":"dark";r.setAttribute("data-theme",n);try{localStorage.setItem("theme",n)}catch(e){}sync()})})();</script>
+</body>
+</html>
